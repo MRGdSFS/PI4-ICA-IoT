@@ -1,0 +1,17 @@
+{
+  "descricao": "prevê o índice u daqui a 1 h: u_1h = u + intercepto + soma(peso * x). Regar se u_1h <= ponto_de_corte",
+  "umidade": "u_15cm",
+  "entradas": [
+    "vpd_kpa",
+    "vpd_3h"
+  ],
+  "peso": [
+    -0.07368350767068649,
+    0.04440263240491743
+  ],
+  "intercepto": -0.018138637160067847,
+  "ponto_de_corte": 0,
+  "vpd_3h": "média das últimas 18 leituras de vpd_kpa (3 h)",
+  "espera_apos_rega_min": 120,
+  "passo_min": 10
+}
