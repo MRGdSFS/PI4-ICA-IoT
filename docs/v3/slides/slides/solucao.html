@@ -1,0 +1,21 @@
+<section id="solucao" class="verde">
+<p class="olho">A solução</p>
+<h2>A estação decide sozinha; a internet só leva os dados</h2>
+<div class="coluna">
+<div class="linha fluxo">
+<div class="cartao entra" style="--i:1"><h3>Sensores</h3><p class="corpo">umidade da terra, temperatura e umidade do ar</p></div>
+<x-shape kind="arrow-right" class="seta"></x-shape>
+<div class="cartao no-destaque entra" style="--i:2"><h3>Modelo na ESP32-S3</h3><p class="corpo">prevê a umidade daqui a 1 h e decide</p></div>
+<x-shape kind="arrow-right" class="seta"></x-shape>
+<div class="cartao entra" style="--i:3"><h3>Bomba</h3><p class="corpo">dose de 1 s, cerca de 20 mL</p></div>
+</div>
+<div class="linha fluxo">
+<div class="cartao entra" style="--i:4"><h3>Fila na memória</h3><p class="corpo">cada leitura e cada rega, com a hora</p></div>
+<x-shape kind="arrow-right" class="seta agua"></x-shape>
+<div class="cartao entra" style="--i:5"><h3>ThingSpeak</h3><p class="corpo">quando o roteador está por perto</p></div>
+<x-shape kind="arrow-right" class="seta agua"></x-shape>
+<div class="cartao entra" style="--i:6"><h3>Aplicação</h3><p class="corpo">mostra o que aconteceu</p></div>
+</div>
+</div>
+<aside>Duas metades. Em cima, a rega: sensores, o modelo rodando dentro da ESP32 e a bomba. Isso funciona sem internet nenhuma. Embaixo, os dados: tudo fica numa fila na memória da placa e sobe para o ThingSpeak quando o roteador aparece; a aplicação lê de lá. Se a rede cair, a planta continua sendo regada e nada se perde.</aside>
+</section>

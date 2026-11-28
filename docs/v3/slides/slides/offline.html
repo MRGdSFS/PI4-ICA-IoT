@@ -1,0 +1,11 @@
+<section id="offline" class="verde">
+<p class="olho">Sem internet</p>
+<h2>A rega não espera a rede</h2>
+<div class="linha">
+<div class="cartao entra" style="--i:1"><div class="marca"></div><h3>Sem rede</h3><p class="corpo">A estação rega e guarda cada leitura numa fila na memória flash. Cabem meses de dados.</p></div>
+<div class="cartao entra" style="--i:2"><div class="marca agua"></div><h3>O roteador aparece</h3><p class="corpo">Ela manda até 100 leituras por vez ao ThingSpeak, cada uma com a hora em que foi feita.</p></div>
+<div class="cartao entra" style="--i:3"><div class="marca"></div><h3>Faltou energia</h3><p class="corpo">A hora recomeça da última salva e fica marcada como “estimada” até a internet voltar.</p></div>
+</div>
+<p class="largo" style="margin-top:40px">Testado com a rede fora do ar: 8 regas sem rede, e todas chegaram depois ao ThingSpeak.</p>
+<aside>A estação vai ficar longe do roteador na maior parte do tempo, então ela foi feita para funcionar offline. Cada leitura entra numa fila na memória da placa. Quando o roteador aparece, ela manda o atrasado de uma vez. A hora de cada linha vem da internet; se a placa reiniciar rápido, ela continua da hora que tinha; se faltar energia sem rede, a hora fica estimada e marcada assim no ThingSpeak.</aside>
+</section>

@@ -1,0 +1,11 @@
+<section id="modelo" class="verde">
+<p class="olho">O modelo</p>
+<h2>O modelo prevê o u daqui a 1 hora</h2>
+<p class="formula entra" style="--i:1">u em 1 h = u − 0,018 − 0,074 · VPD + 0,044 · VPD das últimas 3 h</p>
+<div class="linha" style="margin-top:40px">
+<div class="cartao entra" style="--i:2"><div class="marca"></div><h3>A regra</h3><p class="corpo">Se o u previsto chegar a 0, regar agora, antes de o vaso passar do limite.</p></div>
+<div class="cartao entra" style="--i:3"><div class="marca agua"></div><h3>VPD</h3><p class="corpo">O quanto o ar “puxa” água da planta, calculado com a temperatura e a umidade do ar.</p></div>
+<div class="cartao entra" style="--i:4"><div class="marca"></div><h3>Regressão linear</h3><p class="corpo">Aprendeu quanto o solo seca em 1 hora, nos períodos sem rega de 2024.</p></div>
+</div>
+<aside>É uma regressão linear: quanto mais seco o ar agora (VPD alto), mais rápido o solo seca na próxima hora, por isso o peso é negativo. A média das últimas 3 horas ajusta pelo que vinha acontecendo. Somamos essa secagem ao u de agora e temos o u previsto. Se ele chegar a zero, a estação rega já, em vez de esperar o vaso secar. Escolhemos um modelo pequeno de propósito: cabe na ESP e dá para explicar cada número.</aside>
+</section>

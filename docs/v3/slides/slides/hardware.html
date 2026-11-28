@@ -1,0 +1,13 @@
+<section id="hardware">
+<p class="olho">Hardware</p>
+<h2>Peças simples, cada uma com uma função</h2>
+<table>
+<tr><th style="width:42%">Peça</th><th>Para quê</th></tr>
+<tr><td>ESP32-S3</td><td>lê os sensores, roda o modelo, comanda a bomba e manda os dados</td></tr>
+<tr><td>Sensor capacitivo de solo, a 7 cm</td><td>umidade da terra no vaso</td></tr>
+<tr><td>AM2302 (DHT22)</td><td>temperatura e umidade do ar, para calcular o VPD</td></tr>
+<tr><td>Bomba 5 V + transistor MPSA42</td><td>a ESP liga a bomba sem passar a corrente pelo pino</td></tr>
+<tr><td>Diodo 1N4007 e capacitores de 470 µF e 10 nF</td><td>protegem a placa do pico e do ruído do motor</td></tr>
+</table>
+<aside>O transistor funciona como um interruptor: a ESP manda um sinal fraco na base e ele liga o motor, que puxa muito mais corrente do que um pino aguenta. O diodo segura o pico de tensão quando o motor desliga. Os dois capacitores entraram depois dos testes: o grande fornece o pico de corrente da partida e o pequeno filtra o ruído do motor. Mais adiante mostramos por que eles foram necessários.</aside>
+</section>
