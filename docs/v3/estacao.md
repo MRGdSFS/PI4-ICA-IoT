@@ -1,14 +1,20 @@
 # Estação SIT (v3): rega automática com o modelo
 
 A estação rega o tomateiro sozinha, com ou sem internet. O modelo treinado nos notebooks roda dentro da
-ESP32-S3. As leituras ficam guardadas na própria placa e sobem para o ThingSpeak quando a rede (o roteador)
-aparece. A aplicação (`codes/app/app.py`) mostra tudo.
+ESP32-S3. As leituras ficam guardadas na própria placa e sobem para o ThingSpeak quando a rede aparece. Com
+rede, cada leitura também sai na hora por MQTT, e a estação aceita o comando "regar" pelo MQTT. A aplicação
+(`codes/app/app.py`) mostra o histórico e o ao vivo.
 
 ```
 sensores ──> modelo (na ESP) ──> decisão ──> bomba
                 │
+                ├──> MQTT, na hora ──> broker HiveMQ ──> aplicação (ao vivo)
+                │      (o botão "Regar" da aplicação volta pelo mesmo caminho)
+                │
                 └──> fila na memória flash ──(Wi-Fi, quando houver)──> ThingSpeak ──> aplicação
 ```
+
+O MQTT é o tempo real e o comando; o ThingSpeak é o histórico, porque o MQTT não guarda as mensagens.
 
 ## 1. O que acontece a cada 10 minutos
 
@@ -35,14 +41,16 @@ O código está em `codes/firmware/sit_estacao/sit_estacao.ino`, na função `pa
    | No máximo 10 regas a cada 24 h | sensor solto ou estragado não esvazia o reservatório |
    | Leitura impossível ou sensor no ar | não regar às cegas |
 
-6. **Anota a leitura** numa fila na memória flash (`/fila.csv`).
+6. **Anota a leitura** numa fila na memória flash (`/fila.csv`) e, com rede, publica a mesma linha no MQTT.
 
 O botão BOOT da placa dá uma dose na hora, para testar ou demonstrar.
 
 ## 2. Sem internet
 
 - **A rega não depende da rede.** O Wi-Fi fica ligado e tenta conectar sozinho, mas nada espera por ele.
-- **A fila só cresce enquanto não há rede.** Quando o roteador aparece, a estação manda até 100 linhas por
+- **Duas redes.** O `secrets.h` tem duas redes (a GTI e o roteador 4G). A estação começa pela primeira e, depois
+  de 1 minuto sem rede, tenta a outra, alternando (`cuidarDaRede()`), sem desligar o rádio.
+- **A fila só cresce enquanto não há rede.** Quando a rede aparece, a estação manda até 100 linhas por
   vez ao ThingSpeak (`enviarLote()`) e apaga o que já foi enviado. Cabe mais de 3 meses de leituras.
 - **Cada linha leva a sua hora:**
   - com rede, a hora vem da internet (NTP);
@@ -51,8 +59,28 @@ O botão BOOT da placa dá uma dose na hora, para testar ou demonstrar.
     **"(hora estimada)"** no ThingSpeak.
 
   Assim que a internet volta, as leituras do boot atual ganham a hora exata.
+- **O MQTT não guarda nada:** o que a estação publica sem ninguém ouvindo (ou sem rede) se perde. Por isso o
+  histórico vem da fila e do ThingSpeak.
 
-## 3. Hardware e por que cada peça está lá
+## 3. MQTT: ao vivo e comando
+
+Broker público `broker.hivemq.com`, porta **8883** (MQTT com TLS; a 1883 é bloqueada na rede GTI). Biblioteca
+PubSubClient na ESP e paho-mqtt na aplicação.
+
+| Tópico | Quem publica | Quem assina | O que é |
+|---|---|---|---|
+| `sit/ufc-pi4/estacao01/leituras` | estação | aplicação | cada linha da fila, na hora em que é anotada (`anotar()`) |
+| `sit/ufc-pi4/estacao01/status` | estação (e o broker, pelo testamento) | aplicação | "online" ao conectar; "offline" se a placa sumir. Mensagem retida |
+| `sit/ufc-pi4/estacao01/comando` | aplicação (botão "Regar agora") | estação | `regar` dá uma dose de 1 s, respeitando o limite de 10 regas por dia |
+
+No firmware: `conectarMqtt()` conecta com o testamento, publica "online" e assina o comando; `aoReceberMqtt()`
+recebe o "regar"; o `loop()` chama `mqtt.loop()` e dá a dose pedida. Na aplicação: `conectar_mqtt()` assina
+`sit/ufc-pi4/estacao01/#` e a seção "Ao vivo (MQTT)" mostra as mensagens e o botão.
+
+O site do HiveMQ (hivemq.com/demos/websocket-client) também serve de cliente, mas ele usa a porta 8884, que a
+rede GTI bloqueia: funciona no celular com dados móveis.
+
+## 4. Hardware e por que cada peça está lá
 
 | Peça | Para quê |
 |---|---|
@@ -61,7 +89,7 @@ O botão BOOT da placa dá uma dose na hora, para testar ou demonstrar.
 | Capacitor eletrolítico de 470 µF entre o 5Vin e o GND | fornece o pico de corrente da partida do motor |
 | Capacitor cerâmico de 10 nF (103) em paralelo com a bomba | filtra o ruído elétrico do motor |
 
-## 4. Proteções no firmware (e a história de cada uma)
+## 5. Proteções no firmware (e a história de cada uma)
 
 Na bancada, cada acionamento da bomba travava a ESP por 15 s, com a bomba ligada o tempo todo (uns 300 mL
 de uma vez, mais da metade do reservatório). Isso já acontecia na v1. A investigação foi feita com o
@@ -76,7 +104,7 @@ de uma vez, mais da metade do reservatório). Isso já acontecia na v1. A invest
 | Desligar e religar o Wi-Fi a cada rega causava um erro na pilha de rede (visto no core dump) | o Wi-Fi fica sempre ligado |
 | O envio ao ThingSpeak podia esperar até 120 s pela conexão segura | tempo limite de 10 s, mais um vigia que reinicia a placa se o loop parar por 60 s |
 
-## 5. Testes
+## 6. Testes
 
 | Teste | Resultado |
 |---|---|
@@ -84,8 +112,12 @@ de uma vez, mais da metade do reservatório). Isso já acontecia na v1. A invest
 | 20 pulsos no carregador, com Wi-Fi ligado e conectado | 20 de 20, sem queda e sem perder a rede |
 | 8 regas manuais no carregador, sem rede (rede inexistente) | 8 de 8; as linhas subiram depois com "(hora estimada)" |
 | Firmware final conectado | leituras, regas e eventos chegando ao ThingSpeak com a hora certa |
+| No tomateiro, 30/11, terra seca, modo rápido | regou sozinho às 08:18 e às 08:23; a partir das 08:25 o `u` previsto passou de 0 e ele parou |
+| Roteador desligado das 08:47 às 09:15 (30/11) | a estação seguiu medindo; as leituras chegaram depois, cada uma na hora certa |
+| Primeira previsão conferida no vaso | às 08:50 o modelo previu `u` = 0,94 para as 09:50; o real foi 0,91 |
+| MQTT na rede GTI (30/11) | "wifi conectou (GTI)", "mqtt conectou"; `regar` pelo MQTT (do PC e do botão da aplicação) deu a dose em menos de 1 s |
 
-## 6. Calibração do vaso
+## 7. Calibração do vaso
 
 O sensor muda de terra para terra: uma terra com adubo pode ler "mais molhado" que a água pura. Por isso a
 calibração é feita no vaso de verdade, pelo Serial Monitor do Arduino IDE (115200 baud):
@@ -99,25 +131,33 @@ calibração é feita no vaso de verdade, pelo Serial Monitor do Arduino IDE (11
 Se não der para medir a terra seca, a estação usa o valor de partida (coleta da v1). `padrao` volta aos
 valores de partida.
 
-## 7. Como usar
+No tomateiro (30/11): `seco` = 2651 (L = 1954). O `cheio` ainda é o de partida (1490); logo depois de uma rega
+forte o sensor leu uns 1470, perto dele.
 
-- **Gravar:** copie `secrets.example.h` para `secrets.h`, preencha o Wi-Fi (2,4 GHz) e o ThingSpeak, e grave
-  `sit_estacao.ino` pela Arduino IDE (placa ESP32S3 Dev Module, USB CDC On Boot: Enabled; bibliotecas
-  "DHT sensor library" e "Adafruit Unified Sensor").
+## 8. Como usar
+
+- **Gravar:** copie `secrets.example.h` para `secrets.h`, preencha as duas redes Wi-Fi (2,4 GHz), o broker MQTT e
+  o ThingSpeak, e grave `sit_estacao.ino` pela Arduino IDE (placa ESP32S3 Dev Module, USB CDC On Boot: Enabled;
+  bibliotecas "DHT sensor library", "Adafruit Unified Sensor" e "PubSubClient").
 - **Ligar:** encaixe o cabo segurando a caixa, sem encostar na placa. Com o dedo no botão BOOT, ela liga em
   modo de gravação e não roda o programa. Se isso acontecer, aperte RST.
 - **Comandos pelo Serial:** `l` (leitura e previsão), `r` (uma dose), `f` (situação), `e` (enviar agora),
   `cheio`, `seco`, `padrao` (calibração) e `apagar` (apaga a fila).
 - **Aplicação:** `streamlit run codes/app/app.py`. Ela lê o canal público do ThingSpeak e mostra a situação
-  atual, o gráfico do `u` com a linha de rega, as regas e os eventos.
-- **ThingSpeak:** canal público 3601200. Antes da apresentação, apague os dados de teste em
-  *Channel Settings → Clear Channel*.
+  atual, o gráfico do `u` com a linha de rega, as regas e os eventos. Na seção "Ao vivo (MQTT)" aparecem as
+  mensagens da estação e o botão "Regar agora".
+- **ThingSpeak:** canal público 3601200. Para ver só um período nos gráficos, use o parâmetro `start` no link do
+  gráfico (por exemplo `.../charts/2?start=2026-11-30%2008:00:00&timezone=America%2FFortaleza`) ou o campo
+  *Results* do gráfico. *Clear Channel* apaga tudo, inclusive os testes que valem como evidência.
 
-## 8. Limitações
+## 9. Limitações
 
 - A dose de 1 s equivale a uns 20 mL pela especificação da bomba. Vale medir no vaso e ajustar
   `ML_POR_SEGUNDO` na aplicação.
 - O modelo foi treinado com o sensor a 15 cm em Parma, e o nosso fica a 7 cm em Fortaleza. A escala de tempo
   da secagem ainda precisa ser conferida no vaso (notebooks/analise.ipynb, seção 9).
 - Depois de falta de energia sem rede, a hora fica estimada (marcada no ThingSpeak).
-- A chave de escrita do ThingSpeak fica no `secrets.h`, fora do GitHub.
+- A chave de escrita do ThingSpeak e as senhas das redes ficam no `secrets.h`, fora do GitHub.
+- O broker MQTT é público: quem souber o tópico de comando pode mandar `regar`. Por isso o comando só dá uma dose
+  de 1 s e respeita o limite de 10 regas por dia. Num produto, o broker teria usuário e senha (os campos
+  `MQTT_USUARIO` e `MQTT_SENHA` já existem no `secrets.h`).

@@ -4,13 +4,23 @@ Aplicação da estação SIT: mostra o que a estação mandou para o ThingSpeak.
 A estação guarda as leituras quando está sem rede e manda tudo quando o roteador aparece, então esta
 página mostra o histórico completo, com as regas e o que aconteceu (reinícios, decisões do modelo).
 
+Ela também é um cliente MQTT: assina os tópicos da estação no broker HiveMQ, mostra as mensagens ao vivo e
+tem um botão que publica "regar".
+
 Rodar:  streamlit run codes/app/app.py
 """
+import ssl
+import time
+
 import altair as alt
+import paho.mqtt.client as mqtt
 import pandas as pd
 import requests
 import streamlit as st
 
+BROKER = "broker.hivemq.com"   # broker MQTT público (o mesmo da estação)
+PORTA = 8883                   # MQTT com criptografia (TLS)
+TOPICO = "sit/ufc-pi4/estacao01"
 CANAL = 3601200        # canal público do ThingSpeak (não precisa de chave para ler)
 ML_POR_SEGUNDO = 20    # vazão aproximada da bomba; medir no vaso e ajustar
 CAMPOS = {
@@ -33,6 +43,25 @@ def carregar(dias):
         df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
     df["status"] = df.get("status", pd.Series(dtype=str)).fillna("")
     return df
+
+
+@st.cache_resource  # um cliente só, que fica conectado enquanto a aplicação estiver aberta
+def conectar_mqtt():
+    mensagens = []  # (hora, tópico, mensagem), a mais nova no fim
+    cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sit-app-{int(time.time())}")  # nome único
+    cliente.tls_set(cert_reqs=ssl.CERT_NONE)  # criptografa, sem conferir o certificado (como na ESP)
+    cliente.tls_insecure_set(True)
+    # Ao conectar, assina todos os tópicos da estação ("#" = tudo que estiver abaixo de TOPICO)
+    cliente.on_connect = lambda c, dados, flags, codigo, prop: c.subscribe(TOPICO + "/#")
+    # Cada mensagem que chega vai para a lista
+    cliente.on_message = lambda c, dados, msg: mensagens.append(
+        (time.strftime("%H:%M:%S"), msg.topic.split("/")[-1], msg.payload.decode(errors="replace")))
+    try:
+        cliente.connect(BROKER, PORTA)
+    except OSError:
+        pass  # sem internet agora: o loop abaixo tenta de novo sozinho
+    cliente.loop_start()  # recebe as mensagens em segundo plano (e reconecta se cair)
+    return cliente, mensagens
 
 
 st.set_page_config(page_title="SIT", page_icon="🍅")
@@ -61,6 +90,16 @@ if not leituras.empty:
     c[1].metric("Índice u", f"{ultima.u:.2f}", help="1 = vaso cheio, 0 = hora de regar")
     c[2].metric("u previsto em 1 h", f"{ultima.u_1h:.2f}", help="Se for 0 ou menos, a estação rega")
     c[3].metric("Ar", f"{ultima.temp_c:.1f} °C", f"{ultima.umid_ar_pct:.0f} % de umidade", delta_color="off")
+
+# ---------- Ao vivo pelo MQTT ----------
+st.subheader("Ao vivo (MQTT)")
+st.caption("Mensagens que a estação publica no broker desde que a aplicação abriu (atualize a página para ver as novas).")
+cliente, mensagens = conectar_mqtt()
+if st.button("💧 Regar agora (publica \"regar\" no MQTT)"):
+    cliente.publish(TOPICO + "/comando", "regar")
+    st.success("Comando enviado: a estação dá uma dose de 1 s e responde com \"rega manual (mqtt)\".")
+    time.sleep(2)  # dá tempo de a resposta da estação chegar
+st.dataframe(pd.DataFrame(mensagens[::-1], columns=["hora", "tópico", "mensagem"]), hide_index=True, width="stretch")
 
 # ---------- Umidade do vaso e previsão do modelo ----------
 st.subheader("Umidade do vaso")

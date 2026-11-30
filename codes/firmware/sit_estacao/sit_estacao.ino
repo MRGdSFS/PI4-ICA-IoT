@@ -10,6 +10,11 @@
 // Quando a rede Wi-Fi (o roteador) aparece, ela manda a fila para o ThingSpeak, com o horário de cada leitura.
 // Sem rede, a fila só cresce e nada se perde. O botão BOOT da placa dá uma dose na hora (para testar).
 //
+// MQTT (broker público HiveMQ): com rede, cada linha também é publicada na hora em
+//   sit/ufc-pi4/estacao01/leituras   (a mesma linha que vai para a fila)
+//   sit/ufc-pi4/estacao01/status     ("online", ou "offline" quando a placa some)
+// e a estação escuta sit/ufc-pi4/estacao01/comando: a mensagem "regar" dá uma dose.
+//
 // Ligações:
 //   Sensor de solo  VCC -> 3V3 | GND -> GND | AOUT -> GPIO4
 //   AM2302          VCC -> 3V3 | GND -> GND | DATA -> GPIO5
@@ -39,6 +44,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <PubSubClient.h>
 #include <DHT.h>
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -91,11 +97,21 @@ const unsigned long ESPERA_APOS_REGA_MS = 30UL * 60 * 1000;  // tempo para a ág
 const int           MAX_REGAS_DIA       = 10;                // teto de segurança (~200 mL a cada 24 h)
 const unsigned long BOMBA_MAX_MS        = 3UL * 1000;        // teto de qualquer acionamento
 
+// ---------- Wi-Fi: duas redes (secrets.h). Sem rede por 1 min, tenta a outra ----------
+const char* REDES[2][2] = { {WIFI_SSID, WIFI_SENHA}, {WIFI2_SSID, WIFI2_SENHA} };
+int rede = 0;  // a rede que está sendo usada (0 = primeira, 1 = segunda)
+
 // ---------- Fila e nuvem ----------
 const char* FILA = "/fila.csv";         // uma linha por leitura ou evento, ainda não enviada
 const int LOTE = 100;                   // leituras por envio (o ThingSpeak aceita até 960)
 const unsigned long ENVIO_MS = 20000;   // intervalo mínimo entre envios (o ThingSpeak pede 15 s)
 const uint32_t HORA_MINIMA = 1700000000;  // relógio abaixo disso = hora desconhecida
+
+// ---------- MQTT ----------
+#define TOPICO "sit/ufc-pi4/estacao01"
+const char* TOPICO_LEITURAS = TOPICO "/leituras";  // a estação publica cada linha aqui
+const char* TOPICO_STATUS   = TOPICO "/status";    // "online" / "offline"
+const char* TOPICO_COMANDO  = TOPICO "/comando";   // a estação escuta aqui ("regar")
 
 // ---------- Proteções ----------
 const uint32_t WATCHDOG_MS = 1000;           // se o sistema travar, a placa reinicia em poucos segundos
@@ -135,6 +151,10 @@ volatile int motivoQueda = 0;   // código do motivo da última queda do Wi-Fi (
 unsigned long semRedeDesde = 0;
 unsigned long ultimoEnvio = 0;
 int semHora = 0;                // linhas descartadas no envio por não ter como saber a hora
+
+WiFiClientSecure clienteMqtt;   // conexão criptografada com o broker (porta 8883)
+PubSubClient mqtt(clienteMqtt);
+unsigned long ultimaTentativaMqtt = 0;
 
 esp_timer_handle_t timerVigia = nullptr;  // vigia se o loop continua rodando
 volatile unsigned long ultimoLoop = 0;
@@ -259,6 +279,7 @@ void anotar(const Leitura* x, unsigned long bombaMs, const String& evento) {
   }
   linha += "," + String(bombaMs) + "," + evento;
   Serial.println(linha);
+  if (mqtt.connected()) mqtt.publish(TOPICO_LEITURAS, linha.c_str());  // ao vivo, se houver rede
 
   if (LittleFS.usedBytes() > LittleFS.totalBytes() * 0.95) {
     Serial.println("  (memória cheia: linha não guardada)");
@@ -412,16 +433,18 @@ void cuidarDaRede() {
   bool agora = (WiFi.status() == WL_CONNECTED);
   if (agora != wifiConectado) {
     wifiConectado = agora;
-    anotarEvento(agora ? String("wifi conectou") : "wifi caiu (motivo " + String(motivoQueda) + ")");
+    anotarEvento(agora ? "wifi conectou (" + WiFi.SSID() + ")" : "wifi caiu (motivo " + String(motivoQueda) + ")");
   }
-  // A reconexão automática às vezes desiste. Sem rede por 1 min, tenta de novo (sem desligar o rádio).
+  // Sem rede por 1 min, tenta a outra rede (sem desligar o rádio). Também cobre a reconexão automática
+  // que às vezes desiste.
   if (agora) {
     semRedeDesde = 0;
   } else if (semRedeDesde == 0) {
     semRedeDesde = millis();
   } else if (millis() - semRedeDesde > 60000 && !bombaLigada) {
+    rede = 1 - rede;  // troca: 0 vira 1, 1 vira 0
     WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_SENHA);
+    WiFi.begin(REDES[rede][0], REDES[rede][1]);
     semRedeDesde = millis();
   }
   if (sincronizou) {
@@ -430,9 +453,33 @@ void cuidarDaRede() {
     horaConfiavel = true;
     horaNoBoot = time(nullptr) - millis() / 1000;
   }
+  if (agora && !mqtt.connected() && !bombaLigada && millis() - ultimaTentativaMqtt > 10000) {
+    ultimaTentativaMqtt = millis();
+    conectarMqtt();
+  }
   if (agora && horaConfiavel && !bombaLigada && millis() - ultimoEnvio >= ENVIO_MS && LittleFS.exists(FILA)) {
     ultimoEnvio = millis();
     enviarLote();
+  }
+}
+
+// ================= MQTT =================
+
+bool pedidoRega = false;  // chegou "regar" pelo MQTT; a dose sai no loop()
+
+// Chamada quando chega uma mensagem num tópico que a estação assina
+void aoReceberMqtt(char* topico, byte* dados, unsigned int tamanho) {
+  String msg = String((char*)dados, tamanho);
+  if (msg == "regar") pedidoRega = true;
+}
+
+void conectarMqtt() {
+  String id = "sit-" + String((uint32_t)ESP.getEfuseMac(), HEX);  // nome único da placa no broker
+  // O último argumento é o "testamento": se a placa sumir, o broker publica "offline" no lugar dela
+  if (mqtt.connect(id.c_str(), MQTT_USUARIO, MQTT_SENHA, TOPICO_STATUS, 1, true, "offline")) {
+    mqtt.publish(TOPICO_STATUS, "online", true);
+    mqtt.subscribe(TOPICO_COMANDO);
+    anotarEvento("mqtt conectou");
   }
 }
 
@@ -637,8 +684,15 @@ void setup() {
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_SENHA);  // não espera: a estação funciona com ou sem rede
+  WiFi.begin(REDES[0][0], REDES[0][1]);  // começa pela primeira rede; não espera: funciona com ou sem rede
   iniciarNtp();
+
+  clienteMqtt.setInsecure();           // criptografa sem validar o certificado (como no ThingSpeak)
+  clienteMqtt.setHandshakeTimeout(10); // não deixa a conexão segurar o loop por muito tempo
+  mqtt.setServer(MQTT_HOST, MQTT_PORTA);
+  mqtt.setCallback(aoReceberMqtt);
+  mqtt.setBufferSize(512);             // cabe uma linha inteira da fila
+  mqtt.setSocketTimeout(5);
 
   ultimaRega = millis();  // depois de ligar, a primeira rega automática só sai depois da espera
 }
@@ -661,4 +715,9 @@ void loop() {
   }
 
   cuidarDaRede();
+  mqtt.loop();  // recebe as mensagens e mantém a conexão com o broker
+  if (pedidoRega && !bombaLigada) {
+    pedidoRega = false;
+    if (regasNaJanela < MAX_REGAS_DIA) darDose(DOSE_MS, "rega manual (mqtt)");
+  }
 }
