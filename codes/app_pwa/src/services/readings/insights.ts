@@ -23,12 +23,12 @@ export function interpret(r: Reading): Insight {
 
   const eta =
     etaHours === null
-      ? "O modelo não indica queda relevante nas próximas horas."
+      ? "O solo não está secando de forma relevante nas próximas horas."
       : etaHours < 1.5
-      ? "O modelo estima que a rega automática ocorra em cerca de 1 hora."
+      ? "No ritmo atual de secagem, a rega automática deve ocorrer em cerca de 1 hora."
       : etaHours <= 36
-      ? `O modelo estima que a rega automática ocorra em cerca de ${Math.round(etaHours)} horas.`
-      : "O modelo não prevê rega automática nas próximas 36 horas.";
+      ? `No ritmo atual de secagem, a rega automática deve ocorrer em cerca de ${Math.round(etaHours)} horas.`
+      : "No ritmo atual, não há rega automática prevista nas próximas 36 horas.";
 
   if (u <= 0)
     return { tone: "bad", state: "No limiar de irrigação", headline: "Hora de regar", lead: "O índice chegou ao limiar. A estação decide e aciona a rega automaticamente, respeitando o intervalo de segurança.", etaHours: 0 };
@@ -36,5 +36,5 @@ export function interpret(r: Reading): Insight {
     return { tone: "warn", state: "Próximo do limiar", headline: "Umidade baixa, rega se aproximando", lead: eta, etaHours };
   if (u <= 0.6)
     return { tone: "ok", state: "Umidade adequada", headline: "Vaso em boa condição", lead: eta, etaHours };
-  return { tone: "ok", state: "Recém-regado", headline: "Vaso bem abastecido", lead: eta, etaHours };
+  return { tone: "ok", state: "Solo bem úmido", headline: "Vaso bem abastecido", lead: eta, etaHours };
 }

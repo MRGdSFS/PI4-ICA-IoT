@@ -40,7 +40,7 @@ export function UGauge({ u, predicted }: { u: number | null; predicted: number |
       <div className="legend-row">
         <span className="zlabel">0 · hora de regar</span>
         <span className="plabel"><i aria-hidden="true" />em 1 h: <b className="num">{num(predicted, 2)}</b></span>
-        <span>1 · recém-regado</span>
+        <span>1 · vaso cheio</span>
       </div>
     </div>
   );
