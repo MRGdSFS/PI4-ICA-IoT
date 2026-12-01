@@ -393,3 +393,23 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 /* Gráficos: segurar o dedo não seleciona o texto dos eixos nem abre o menu do navegador */
 .daybars-chart svg, .chart-wrap svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .daybars-chart svg text, .chart-wrap svg text { pointer-events: none; }
+
+/* Paginação: o número da página atual mantém o verde no toque (o hover "gruda" no celular) */
+.pg-btn[aria-current="page"], .pg-btn[aria-current="page"]:hover:not(:disabled) { background: var(--forest); color: var(--on-forest); border-color: transparent; }
+@media (hover: none) { .pg-btn:hover:not(:disabled):not([aria-current="page"]) { background: none; border-color: transparent; } }
+.pg-btn { -webkit-tap-highlight-color: transparent; }
+
+/* Tabela de leituras no celular: cada leitura vira um bloco de duas linhas, sem rolagem lateral */
+@media (max-width: 700px) {
+  .table-wrap { overflow-x: visible; margin: 0; padding: 0; }
+  table.data, table.data tbody { display: block; width: 100%; }
+  table.data thead { display: none; }
+  table.data tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 6px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  table.data td, table.data td.r { display: block; padding: 0; border: 0; text-align: left; white-space: normal; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  table.data td::before { content: attr(data-l); display: block; font-size: .68rem; font-weight: 500; color: var(--muted); margin-bottom: 1px; }
+  table.data td.hide-sm, table.data th.hide-sm { display: none; }
+  table.data td.when { grid-column: 1 / -1; font-size: .86rem; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+  table.data td.when::before { content: none; }
+  table.data tr.rega { background: var(--sky-soft); border-radius: 12px; box-shadow: inset 3px 0 0 var(--sky); padding-left: 12px; }
+  table.data tr.rega td, table.data tr.rega td:first-child { background: none; box-shadow: none; padding-left: 0; }
+}
