@@ -248,7 +248,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
     );
   }
 
-  const insight = interpret(last);
+  const insight = interpret(last, store.readings, store.now);
   const to = store.now;
   const from = to - PERIOD_MS["24h"];
   const live = store.mqtt === "conectado" && !store.offlineApp && store.stationOnline !== false;

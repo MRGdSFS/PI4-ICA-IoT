@@ -1,3 +1,4 @@
+import { forecastText, forecastWatering } from "./forecast";
 import type { Reading } from "./types";
 
 export type Tone = "ok" | "warn" | "bad";
@@ -11,24 +12,15 @@ export interface Insight {
 }
 
 // Interpretação em linguagem simples do que o modelo já calculou. Não é uma nova previsão:
-// a estimativa de tempo extrapola a queda de u prevista para a próxima hora.
-export function interpret(r: Reading): Insight {
+// a estimativa de tempo vem de forecast.ts (perfil de secagem por hora do dia, calculado do histórico).
+export function interpret(r: Reading, readings: Reading[], now: number): Insight {
   const u = r.u;
-  const p = r.predictedU1h;
   if (u === null) {
     return { tone: "warn", state: "Sem índice", headline: "Leitura sem índice de umidade", lead: "A última linha recebida não trouxe o índice u. Aguarde a próxima leitura.", etaHours: null };
   }
-  const drop = p !== null ? u - p : null;
-  const etaHours = drop !== null && drop > 0.001 && u > 0 ? u / drop : null;
-
-  const eta =
-    etaHours === null
-      ? "O solo não está secando de forma relevante nas próximas horas."
-      : etaHours < 1.5
-      ? "No ritmo atual de secagem, a rega automática deve ocorrer em cerca de 1 hora."
-      : etaHours <= 36
-      ? `No ritmo atual de secagem, a rega automática deve ocorrer em cerca de ${Math.round(etaHours)} horas.`
-      : "No ritmo atual, não há rega automática prevista nas próximas 36 horas.";
+  const fc = forecastWatering(readings, now);
+  const eta = forecastText(fc);
+  const etaHours = fc?.hours ?? null;
 
   if (u <= 0)
     return { tone: "bad", state: "No limiar de irrigação", headline: "Hora de regar", lead: "O índice chegou ao limiar. A estação decide e aciona a rega automaticamente, respeitando o intervalo de segurança.", etaHours: 0 };
