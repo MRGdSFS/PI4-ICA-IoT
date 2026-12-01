@@ -419,3 +419,10 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 
 /* Detalhe do dia: o que há dentro de "Outros eventos" */
 .daybars-tip span.sub { margin-left: 22px; color: inherit; opacity: .72; font-size: .86rem; }
+
+/* Eventos recentes no computador: o cartão tem a mesma altura do gráfico ao lado e a lista preenche esse espaço (rola se passar) */
+@media (min-width: 1101px) {
+  .ev-card { display: flex; flex-direction: column; }
+  .ev-card .tl { flex: 1 1 0; min-height: 0; contain: size; overflow-y: auto; overscroll-behavior: contain; }
+}
+@media (max-width: 1100px) { .ev-card .tl li:nth-child(n+6) { display: none; } }

@@ -267,12 +267,12 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
             {last.source === "demo" ? "Dados de demonstração" : last.source === "mqtt" ? "Ao vivo (MQTT)" : "Histórico (ThingSpeak)"} · última leitura {dateTime(last.timestamp)} ({ago(last.timestamp, store.now)}).
           </p>
         </section>
-        <section className="card" aria-labelledby="h-ev">
+        <section className="card ev-card" aria-labelledby="h-ev">
           <div className="card-head">
             <h2 id="h-ev">Eventos recentes</h2>
             <button className="btn secondary small" onClick={() => goTo("events")}>Ver todos</button>
           </div>
-          <EventList events={store.events.slice(0, 5)} compact />
+          <EventList events={store.events.slice(0, 8)} compact />
         </section>
       </div>
     </>
