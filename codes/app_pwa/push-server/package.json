@@ -1,0 +1,14 @@
+{
+  "name": "sit-push-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "keys": "web-push generate-vapid-keys",
+    "start": "node --env-file=.env server.mjs"
+  },
+  "dependencies": {
+    "mqtt": "^5.17.0",
+    "web-push": "^3.6.7"
+  }
+}

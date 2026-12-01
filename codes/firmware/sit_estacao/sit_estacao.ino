@@ -13,7 +13,9 @@
 // MQTT (broker público HiveMQ): com rede, cada linha também é publicada na hora em
 //   sit/ufc-pi4/estacao01/leituras   (a mesma linha que vai para a fila)
 //   sit/ufc-pi4/estacao01/status     ("online", ou "offline" quando a placa some)
-// e a estação escuta sit/ufc-pi4/estacao01/comando: a mensagem "regar" dá uma dose.
+// e a estação escuta sit/ufc-pi4/estacao01/comando: a mensagem "regar" dá uma dose, e o JSON
+//   {"action":"read_now","request_id":"<id>"} pede uma leitura na hora (sem ligar a bomba). A resposta sai em
+//   sit/ufc-pi4/estacao01/leitura/resposta
 //
 // Ligações:
 //   Sensor de solo  VCC -> 3V3 | GND -> GND | AOUT -> GPIO4
@@ -111,7 +113,8 @@ const uint32_t HORA_MINIMA = 1700000000;  // relógio abaixo disso = hora descon
 #define TOPICO "sit/ufc-pi4/estacao01"
 const char* TOPICO_LEITURAS = TOPICO "/leituras";  // a estação publica cada linha aqui
 const char* TOPICO_STATUS   = TOPICO "/status";    // "online" / "offline"
-const char* TOPICO_COMANDO  = TOPICO "/comando";   // a estação escuta aqui ("regar")
+const char* TOPICO_COMANDO  = TOPICO "/comando";   // a estação escuta aqui ("regar" e read_now)
+const char* TOPICO_RESPOSTA = TOPICO "/leitura/resposta";  // resposta do read_now
 
 // ---------- Proteções ----------
 const uint32_t WATCHDOG_MS = 1000;           // se o sistema travar, a placa reinicia em poucos segundos
@@ -467,10 +470,91 @@ void cuidarDaRede() {
 
 bool pedidoRega = false;  // chegou "regar" pelo MQTT; a dose sai no loop()
 
+// "Ler agora" do aplicativo: mede e responde, sem decidir nem ligar a bomba.
+// O callback só guarda o pedido; a medição (que demora ~1 s) acontece no loop().
+const unsigned long INTERVALO_LEITURA_MANUAL_MS = 30UL * 1000;  // no máximo um pedido a cada 30 s
+String leituraPendente = "";   // request_id do pedido que espera para ser atendido ("" = nenhum)
+String leituraOcupada = "";    // request_id de um segundo pedido que chegou com o primeiro ainda pendente
+unsigned long ultimaLeituraManual = 0;
+bool jaLeuManual = false;
+
+// Tira o valor de "request_id" de um JSON simples. Só aceita letras, números e "-" (até 40 caracteres).
+String extrairRequestId(const String& msg) {
+  int k = msg.indexOf("\"request_id\"");
+  if (k < 0) return "";
+  int dp = msg.indexOf(':', k);
+  if (dp < 0) return "";
+  int a = msg.indexOf('"', dp + 1);
+  if (a < 0) return "";
+  int b = msg.indexOf('"', a + 1);
+  if (b < 0 || b - a - 1 < 1 || b - a - 1 > 40) return "";
+  String id = msg.substring(a + 1, b);
+  for (unsigned int i = 0; i < id.length(); i++) {
+    char c = id[i];
+    if (!(isalnum((unsigned char)c) || c == '-')) return "";
+  }
+  return id;
+}
+
 // Chamada quando chega uma mensagem num tópico que a estação assina
 void aoReceberMqtt(char* topico, byte* dados, unsigned int tamanho) {
   String msg = String((char*)dados, tamanho);
-  if (msg == "regar") pedidoRega = true;
+  if (msg == "regar") {
+    pedidoRega = true;
+  } else if (msg.length() < 200 && msg.indexOf("\"read_now\"") >= 0) {
+    String id = extrairRequestId(msg);
+    if (id == "") return;                          // pedido inválido: ignora
+    if (leituraPendente == "") leituraPendente = id;
+    else if (id != leituraPendente) leituraOcupada = id;
+  }
+}
+
+void responderLeitura(const String& id, const char* status, const Leitura* x) {
+  if (!mqtt.connected()) return;
+  time_t agora = time(nullptr);
+  char buf[420];
+  int n = snprintf(buf, sizeof(buf), "{\"request_id\":\"%s\",\"status\":\"%s\",\"ts\":%lu,\"hora_confiavel\":%s",
+                   id.c_str(), status, (unsigned long)(agora > HORA_MINIMA ? agora : 0), horaConfiavel ? "true" : "false");
+  if (x) {
+    auto campo = [&](const char* nome, float v, int casas) {
+      if (n >= (int)sizeof(buf) - 40) return;
+      if (isnan(v)) n += snprintf(buf + n, sizeof(buf) - n, ",\"%s\":null", nome);
+      else n += snprintf(buf + n, sizeof(buf) - n, ",\"%s\":%.*f", nome, casas, v);
+    };
+    n += snprintf(buf + n, sizeof(buf) - n, ",\"leitura\":{\"solo_bruto\":%d", x->bruto);
+    campo("solo_pct", x->pct, 1);
+    campo("temp_c", x->temp, 1);
+    campo("umid_ar_pct", x->umidAr, 1);
+    campo("vpd_kpa", x->vpd, 3);
+    campo("vpd_3h", x->vpd3h, 3);
+    campo("u", x->u, 3);
+    campo("u_1h", x->u1h, 3);
+    n += snprintf(buf + n, sizeof(buf) - n, "}");
+  }
+  if (n < (int)sizeof(buf) - 2) snprintf(buf + n, sizeof(buf) - n, "}");
+  mqtt.publish(TOPICO_RESPOSTA, buf);
+}
+
+// Atende o "ler agora". Não chama passo(), não mexe na bomba, nas regas nem no ritmo das decisões, e não
+// entra no histórico de VPD de 3 h (que guarda só as amostras regulares de 10 min).
+void processarLeituraManual() {
+  if (leituraOcupada != "") {
+    responderLeitura(leituraOcupada, "busy", nullptr);
+    leituraOcupada = "";
+  }
+  if (leituraPendente == "" || bombaLigada) return;
+  String id = leituraPendente;
+  leituraPendente = "";
+  if (jaLeuManual && millis() - ultimaLeituraManual < INTERVALO_LEITURA_MANUAL_MS) {
+    responderLeitura(id, "busy", nullptr);
+    return;
+  }
+  jaLeuManual = true;
+  ultimaLeituraManual = millis();
+  Leitura x = medir();
+  prever(x);
+  anotar(&x, 0, "leitura manual pelo app");  // linha da fila (vai ao ThingSpeak) e ao tópico de leituras
+  responderLeitura(id, "ok", &x);
 }
 
 void conectarMqtt() {
@@ -716,6 +800,7 @@ void loop() {
 
   cuidarDaRede();
   mqtt.loop();  // recebe as mensagens e mantém a conexão com o broker
+  processarLeituraManual();
   if (pedidoRega && !bombaLigada) {
     pedidoRega = false;
     if (regasNaJanela < MAX_REGAS_DIA) darDose(DOSE_MS, "rega manual (mqtt)");

@@ -1,0 +1,19 @@
+name = "sit-push"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Roda a cada minuto: lê o ThingSpeak, aplica as regras e envia os avisos.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+THINGSPEAK_CHANNEL = "3601200"
+VAPID_PUBLIC_KEY = "BI-xA2OGNrd82DDyI1XjZPJobB4UNVjaJ-cnbMXqaGdvbdNT03dYiyvLPg_sFdsCbAdNCJUuuS2IE5VHceItQYc"
+VAPID_SUBJECT = "mailto:joseflessa@gmail.com"
+# Origens do app autorizadas (CORS), separadas por vírgula. Troque pelo endereço do Pages.
+ALLOW_ORIGIN = "https://sit-irrigacao.pages.dev,http://localhost:4173,http://localhost:5173"
+
+# Guarda inscrições e o estado das regras. Crie com: npx wrangler kv namespace create SIT_KV
+[[kv_namespaces]]
+binding = "SIT_KV"
+id = "29141d6eee6e462c955739a616daab98"

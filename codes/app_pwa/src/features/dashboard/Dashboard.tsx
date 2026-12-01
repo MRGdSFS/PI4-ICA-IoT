@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from "react";
+import { Banners, Empty, Skeleton, useStatus } from "../../components/common";
+import { Icons } from "../../components/icons";
+import { Sparkline } from "../../components/Sparkline";
+import { UChart } from "../../components/UChart";
+import { UGauge } from "../../components/UGauge";
+import { useWeather, type Weather } from "../../services/weather/openMeteo";
+import { ago, dateTime, num } from "../../services/readings/format";
+import { interpret } from "../../services/readings/insights";
+import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS } from "../../services/readings/readNow";
+import { PERIOD_MS, type Reading } from "../../services/readings/types";
+import { EventList } from "../events/EventList";
+
+type ReadState = "idle" | "pending" | "ok" | "timeout";
+
+function ReadNow({ canUse }: { canUse: boolean }) {
+  const { store } = useStatus();
+  const [state, setState] = useState<ReadState>("idle");
+  const [lastAt, setLastAt] = useState(0);
+  const [, force] = useState(0);
+  const timer = useRef<number | undefined>(undefined);
+  const wait = Math.max(0, READ_NOW_MIN_INTERVAL_MS - (Date.now() - lastAt));
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => force((n) => n + 1), wait);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  async function go() {
+    const req = newReadNowRequest();
+    setState("pending");
+    setLastAt(Date.now());
+    const timeout = new Promise<"timeout">((r) => (timer.current = window.setTimeout(() => r("timeout"), READ_NOW_TIMEOUT_MS)));
+    const res = await Promise.race([store.readNow(req).then(() => "ok" as const, () => "timeout" as const), timeout]);
+    clearTimeout(timer.current);
+    setState(res);
+  }
+
+  const disabled = !canUse || state === "pending" || wait > 0;
+  let msg = "Pede uma medição nova à estação. Não liga a bomba.";
+  if (!canUse) msg = "Disponível quando a estação estiver conectada ao vivo.";
+  else if (state === "pending") msg = "Aguardando resposta da estação (até 15 s)…";
+  else if (state === "ok") msg = store.isDemo ? "Leitura recebida (simulada em demonstração)." : "Leitura recebida da estação.";
+  else if (state === "timeout") msg = "Não chegou resposta. Tente novamente.";
+  if (canUse && wait > 0 && state !== "pending") msg += ` Próximo pedido em ${Math.ceil(wait / 1000)} s.`;
+
+  return (
+    <div className="cta">
+      <button className="btn" onClick={go} disabled={disabled} aria-describedby="rn-help">
+        {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.eye />}
+        {state === "pending" ? "Solicitando leitura…" : "Ler agora"}
+      </button>
+      <span id="rn-help" className="status-line" role="status">{msg}</span>
+    </div>
+  );
+}
+
+function Kpi({ ext, title, value, unit, detail, series, alert, icon, tone }: {
+  title: string;
+  value: string;
+  unit?: string;
+  detail: string;
+  series: (number | null)[];
+  alert?: boolean;
+  icon: () => JSX.Element;
+  tone: "g" | "t" | "s" | "y";
+  ext?: { label?: string; value: string; status?: Weather["status"] };
+}) {
+  const Ico = icon;
+  return (
+    <div className={`card kpi${alert ? " alert" : ""}`}>
+      <div className="kpi-head">
+        <span className={`kpi-ico ${tone}`} aria-hidden="true"><Ico /></span>
+        <div className="top">{title}</div>
+      </div>
+      <div className="value num">{value}{unit && <small>{unit}</small>}</div>
+      <p className="detail">{detail}</p>
+      {ext && (
+        <div className="ext">
+          <span>{ext.label ?? "Open-Meteo"}</span>
+          <b className="num">{ext.status === "loading" ? "…" : ext.value}</b>
+        </div>
+      )}
+      <div className="spark" style={{ color: "var(--forest-2)" }}><Sparkline values={series} label={`Tendência de ${title} nas últimas 24 horas`} /></div>
+    </div>
+  );
+}
+
+// Último ADC bruto conhecido: só vem do MQTT (o ThingSpeak não guarda). Fica salvo para aparecer ao reabrir o app.
+const RAW_KEY = "sit.lastRaw";
+function useLastRaw(readings: Reading[]): { v: number; t: number } | null {
+  let found: { v: number; t: number } | null = null;
+  for (let i = readings.length - 1; i >= 0; i--) {
+    const r = readings[i];
+    if (r.soilRaw !== null) {
+      found = { v: r.soilRaw, t: r.timestamp };
+      break;
+    }
+  }
+  useEffect(() => {
+    if (!found) return;
+    try {
+      localStorage.setItem(RAW_KEY, JSON.stringify(found));
+    } catch {
+      /* sem armazenamento: só não guarda */
+    }
+  }, [found?.v, found?.t]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (found) return found;
+  try {
+    const saved = JSON.parse(localStorage.getItem(RAW_KEY) ?? "null") as { v: number; t: number } | null;
+    return saved && Number.isFinite(saved.v) && Number.isFinite(saved.t) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function last24(readings: Reading[], now: number, get: (r: Reading) => number | null) {
+  const from = now - PERIOD_MS["24h"];
+  const pts = readings.filter((r) => r.timestamp >= from);
+  const stride = Math.max(1, Math.floor(pts.length / 48));
+  return pts.filter((_, i) => i % stride === 0).map(get);
+}
+
+export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void }) {
+  const { last, stale, store } = useStatus();
+  const weather = useWeather(!store.offlineApp, 0);
+  const raw = useLastRaw(store.readings);
+
+  const hour = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", hour: "numeric", hour12: false }).format(store.now));
+  const period = hour < 5 || hour >= 18 ? "night" : hour < 12 ? "morning" : "afternoon";
+  const greeting =hour < 5 ? "Boa madrugada" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const dateLabel = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", weekday: "long", day: "numeric", month: "long" }).format(store.now);
+  const tone = store.phase === "loading" ? "" : store.mqtt === "conectado" && !stale ? "ok" : stale ? "warn" : store.mqtt === "conectando" ? "" : "bad";
+  const liveText = store.phase === "loading" || (store.mqtt === "conectando" && !stale) ? "Verificando estação…" : tone === "ok" ? "Estação online" : stale ? "Dados desatualizados" : "Sem conexão ao vivo";
+  const detail = store.mqtt === "conectado" ? "Ao vivo por MQTT" : store.mqtt === "conectando" ? "Conectando ao MQTT…" : "MQTT desconectado";
+
+  const header = (
+    <header className="stage">
+      <img className="stage-art" src={`${import.meta.env.BASE_URL}hero-${period}.jpg`} alt="" />
+      <div className="stage-top">
+        <div>
+          <h1>{greeting}</h1>
+          <p className="sub"><span className="cap">{dateLabel}</span></p>
+        </div>
+        <div className="head-right">
+          <div className="live-box">
+            <span className={`live ${tone}`}><span className={`dot ${tone}`} aria-hidden="true" />{liveText}</span>
+            <span className="stamp">{detail}{last ? ` · leitura ${ago(last.timestamp, store.now)}` : ""}</span>
+          </div>
+          <button className="btn refresh-btn" onClick={store.refresh} title="Buscar os dados mais recentes"><Icons.refresh />Atualizar</button>
+        </div>
+      </div>
+    </header>
+  );
+
+  if (store.phase === "loading") {
+    return (
+      <>
+        {header}
+        <div aria-busy="true" aria-label="Carregando">
+          <div className="card status-card">
+            <div><Skeleton h={14} w="30%" /><div style={{ height: 14 }} /><Skeleton h={30} w="75%" /><div style={{ height: 12 }} /><Skeleton h={16} w="90%" /></div>
+            <Skeleton h={90} />
+          </div>
+          <div className="grid kpis">
+            {Array.from({ length: 4 }).map((_, i) => <div className="card" key={i}><Skeleton h={14} w="55%" /><div style={{ height: 12 }} /><Skeleton h={30} w="40%" /><div style={{ height: 22 }} /><Skeleton h={34} /></div>)}
+          </div>
+          <div className="card"><Skeleton h={300} /></div>
+        </div>
+      </>
+    );
+  }
+
+  if (store.phase === "empty" || !last) {
+    return (
+      <>
+        {header}
+        <Banners />
+        <Empty title="Ainda não há leituras" action={<button className="btn" onClick={store.refresh}>Tentar novamente</button>}>
+          O canal do ThingSpeak não retornou dados para o período. A estação pode estar sem rede e enviará as leituras guardadas quando ela voltar.
+        </Empty>
+      </>
+    );
+  }
+
+  const insight = interpret(last);
+  const to = store.now;
+  const from = to - PERIOD_MS["24h"];
+  const live = store.mqtt === "conectado" && !store.offlineApp && store.stationOnline !== false;
+
+  return (
+    <>
+      {header}
+      <Banners />
+
+      <section className="card status-card" aria-labelledby="hero-title">
+        <div className="sc-text">
+          <p className={`state ${stale ? "warn" : insight.tone}`}><span className="dot" aria-hidden="true" />{stale ? "Leitura desatualizada" : insight.state}</p>
+          <h2 id="hero-title" className="headline">{insight.headline}</h2>
+          <p className="lead">{insight.lead}</p>
+        </div>
+        <div className="sc-gauge"><UGauge u={last.u} predicted={last.predictedU1h} /></div>
+        <ReadNow canUse={live} />
+      </section>
+
+      <div className="grid kpis">
+        <Kpi icon={Icons.leaf} tone="g" title="Umidade do solo" value={num(last.soilPercent, 1)} unit="%" detail="Escala relativa do sensor" ext={{ label: raw ? `ADC bruto · ${ago(raw.t, store.now)}` : "ADC bruto", value: raw ? num(raw.v, 0) : "—" }} series={last24(store.readings, to, (r) => r.soilPercent)} />
+        <Kpi icon={Icons.thermo} tone="t" title="Temperatura do ar" value={num(last.airTemperatureC, 1)} unit="°C" detail="Estação (DHT22)" series={last24(store.readings, to, (r) => r.airTemperatureC)} ext={{ value: num(weather.tempC, 1, "°C"), status: weather.status }} />
+        <Kpi icon={Icons.drop} tone="s" title="Umidade do ar" value={num(last.airHumidityPercent, 0)} unit="%" detail="Estação (DHT22)" series={last24(store.readings, to, (r) => r.airHumidityPercent)} ext={{ value: num(weather.humidityPercent, 0, "%"), status: weather.status }} />
+        <Kpi icon={Icons.wind} tone="y" title="DPV" value={num(last.vpdKpa, 2)} unit="kPa" detail="Estação · DHT22" series={last24(store.readings, to, (r) => r.vpdKpa)} alert={(last.vpdKpa ?? 0) > 1.8} ext={{ value: num(weather.dpvKpa, 2, "kPa"), status: weather.status }} />
+      </div>
+
+      <div className="grid two">
+        <section className="card" aria-labelledby="h-chart">
+          <div className="card-head">
+            <h2 id="h-chart">Índice u · últimas 24 h</h2>
+            <button className="btn secondary small" onClick={() => goTo("history")}>Ver histórico</button>
+          </div>
+          <UChart readings={store.readings} from={from} to={to} now={store.now} note={false} />
+          <p className="note">
+            {last.source === "demo" ? "Dados de demonstração" : last.source === "mqtt" ? "Ao vivo (MQTT)" : "Histórico (ThingSpeak)"} · última leitura {dateTime(last.timestamp)} ({ago(last.timestamp, store.now)}).
+          </p>
+        </section>
+        <section className="card" aria-labelledby="h-ev">
+          <div className="card-head">
+            <h2 id="h-ev">Eventos recentes</h2>
+            <button className="btn secondary small" onClick={() => goTo("events")}>Ver todos</button>
+          </div>
+          <EventList events={store.events.slice(0, 5)} compact />
+        </section>
+      </div>
+    </>
+  );
+}

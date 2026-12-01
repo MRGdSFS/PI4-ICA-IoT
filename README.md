@@ -51,6 +51,7 @@ codes/
 notebooks/      análise de dados (analise.ipynb) e modelagem (modelo.ipynb; modelo_umidade.ipynb é o que roda na estação)
 data/           dataset (zip), externo/ (chuva e clima ERA5 em CSV) e processed/ (tabela tratada da linha 3)
 docs/
+  app_pwa.md   planejamento do aplicativo React/PWA que substituirá a interface Streamlit
   v1/           especificação técnica, documentação, dashboard e roteiro da apresentação da v1
   v3/           como a estação funciona: modelo na placa, regras de segurança, fila offline, testes e calibração
   referencias/  artigos (papers/) e links úteis
@@ -91,3 +92,4 @@ depois `python codes/coleta/graficos.py`. O dashboard da v1 é o `codes/dashboar
 
 Especificação do hardware da v1, dos tópicos MQTT e do formato dos dados: `docs/v1/especificacao_tecnica.md`.
 O que mudou no hardware e no firmware da v3 (diodo, capacitores, proteções, MQTT): `docs/v3/estacao.md`.
+Planejamento da nova interface React/PWA: [docs/app_pwa.md](docs/app_pwa.md).
