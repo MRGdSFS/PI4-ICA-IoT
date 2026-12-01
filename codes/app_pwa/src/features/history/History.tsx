@@ -139,7 +139,7 @@ export function History() {
         <Stat icon={Icons.chart} tone="g" title="Leituras" value={String(inRange.length)} detail={`${completeness}% do esperado`} />
         <Stat icon={Icons.drop} tone="s" title="Regas automáticas" value={String(waterings.length)} detail={`${num(pumpSeconds, 0)} s de bomba ligada`} />
         <Stat icon={Icons.gap} tone="y" title="Lacunas de dados" value={String(gaps)} detail="Intervalos de mais de 25 min" />
-        <Stat icon={Icons.leaf} tone="g" title="Índice u médio" value={num(statsFor(inRange, (r) => r.u).mean, 2)} detail="Limiar de irrigação em 0" />
+        <Stat icon={Icons.leaf} tone="g" title="Índice u médio" value={num(statsFor(inRange, (r) => r.u).mean, 2)} detail="0 = hora de regar · 1 = recém-regado" />
       </div>
 
       <section className="card" aria-label="Gráfico do histórico" style={{ marginBottom: 16 }}>

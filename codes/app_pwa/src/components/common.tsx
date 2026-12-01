@@ -61,12 +61,6 @@ export function Banners() {
           </div>
         </div>
       )}
-      {store.mqtt === "desconectado" && !store.offlineApp && !stale && (
-        <div className="banner" role="status">
-          <Icons.wifi />
-          <div>Atualização ao vivo indisponível. As leituras seguem pelo histórico do ThingSpeak e o botão “Ler agora” fica desativado.</div>
-        </div>
-      )}
     </>
   );
 }

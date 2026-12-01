@@ -13,6 +13,29 @@ interface Bucket {
   rega: number;
   warn: number;
   other: number;
+  /** o que há dentro de "outros eventos", por tipo */
+  detail: Record<string, number>;
+}
+
+const plain = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+// O que a estação registra além de regas e conexão: rótulo no singular e seu plural.
+const PLURAL: Record<string, string> = {
+  "reinício": "reinícios",
+  "leitura manual": "leituras manuais",
+  "decisão do modelo": "decisões do modelo",
+  "não regou": "não regou",
+  "calibração": "calibrações",
+  "outro registro": "outros registros",
+};
+function otherKind(e: StationEvent): string {
+  if (e.kind === "reinicio") return "reinício";
+  if (e.kind === "leitura-manual") return "leitura manual";
+  if (e.kind === "decisao") return "decisão do modelo";
+  const t = plain(e.text);
+  if (t.startsWith("nao regou")) return "não regou";
+  if (t.startsWith("calibracao")) return "calibração";
+  return "outro registro";
 }
 
 // Escala "bonita" para o eixo: 0 até um máximo redondo, em 4 intervalos iguais.
@@ -29,7 +52,7 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
     const all: Bucket[] = [];
     for (let i = days - 1; i >= 0; i--) {
       const t = now - i * 86400e3;
-      all.push({ key: dayKey(t), t, rega: 0, warn: 0, other: 0 });
+      all.push({ key: dayKey(t), t, rega: 0, warn: 0, other: 0, detail: {} });
     }
     const byKey = new Map(all.map((b) => [b.key, b]));
     for (const e of events) {
@@ -37,7 +60,11 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
       if (!b) continue;
       if (e.kind === "rega") b.rega++;
       else if (e.kind === "conexao" || e.kind === "inferido") b.warn++;
-      else b.other++;
+      else {
+        b.other++;
+        const k = otherKind(e);
+        b.detail[k] = (b.detail[k] ?? 0) + 1;
+      }
     }
     // Não deixa dias vazios do começo "espremendo" as barras: começa no primeiro dia com evento (mínimo 7 dias).
     const firstWithData = all.findIndex((b) => b.rega + b.warn + b.other > 0);
@@ -102,14 +129,14 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
       <div className="daybars-legend" role="list">
         <div role="listitem"><b className="num">{totals.rega}</b><span><i className="sw sw-r" />Regas</span></div>
         <div role="listitem"><b className="num">{totals.warn}</b><span><i className="sw sw-y" />Conexão e lacunas</span></div>
-        <div role="listitem"><b className="num">{totals.other}</b><span><i className="sw sw-g" />Decisões e registros</span></div>
+        <div role="listitem"><b className="num">{totals.other}</b><span><i className="sw sw-g" />Outros eventos</span></div>
       </div>
       <div className="daybars-chart" ref={chartRef}>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label={`Eventos por dia, de ${dm(buckets[0].t)} a ${dm(buckets[buckets.length - 1].t)}. ${totals.rega} regas, ${totals.warn} de conexão ou lacuna e ${totals.other} decisões e registros.`}
+          aria-label={`Eventos por dia, de ${dm(buckets[0].t)} a ${dm(buckets[buckets.length - 1].t)}. ${totals.rega} regas, ${totals.warn} de conexão ou lacuna e ${totals.other} outros eventos.`}
           onPointerMove={onMove}
           onPointerDown={onDown}
           onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)}
@@ -149,7 +176,10 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
             <b>{longDay(hb.t).replace(/^./, (c) => c.toUpperCase())}</b>
             <span><i className="sw sw-r" />Regas {hb.rega}</span>
             <span><i className="sw sw-y" />Conexão e lacunas {hb.warn}</span>
-            <span><i className="sw sw-g" />Decisões e registros {hb.other}</span>
+            <span><i className="sw sw-g" />Outros eventos {hb.other}</span>
+            {Object.entries(hb.detail).sort((a, b) => b[1] - a[1]).map(([k, n]) => (
+              <span key={k} className="sub">{n} {n === 1 ? k : PLURAL[k]}</span>
+            ))}
           </div>
         )}
       </div>

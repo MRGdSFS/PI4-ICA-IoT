@@ -416,3 +416,6 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 /* Comparativo dentro do cartão: a idade da leitura vai numa segunda linha, sem encostar na borda */
 .kpi .ext .ext-sub { display: block; margin-top: 1px; font-size: .74rem; color: var(--muted); opacity: .85; }
 .kpi .ext { padding-right: 16px; }
+
+/* Detalhe do dia: o que há dentro de "Outros eventos" */
+.daybars-tip span.sub { margin-left: 22px; color: inherit; opacity: .72; font-size: .86rem; }
