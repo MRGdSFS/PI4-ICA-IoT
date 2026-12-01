@@ -94,6 +94,8 @@ function Row({ title, desc, id, stack, children }: { title: string; desc?: strin
   );
 }
 
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+
 export function Settings() {
   const s = useStore();
   const pwa = usePwa();
@@ -159,10 +161,10 @@ export function Settings() {
         </Section>
 
         <Section title="Aplicativo" desc="Instalação e atualização dos dados.">
-          <Row title="Instalar o SIT" desc={pwa.standalone ? "O SIT já está aberto como aplicativo." : "Abre em tela cheia, direto da tela inicial. Exige HTTPS."}>
+          <Row title="Instalar o SIT" desc={pwa.standalone ? "O SIT já está aberto como aplicativo." : pwa.canInstall ? "Abre em tela cheia, direto da tela inicial." : isIos ? "No iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início." : "Se o botão não aparecer, abra o menu do navegador e escolha Instalar app ou Adicionar à tela inicial."}>
             {pwa.standalone ? <span className="set-state">Instalado</span>
               : pwa.canInstall ? <button className="btn" onClick={pwa.install}>Instalar</button>
-              : <span className="set-state">Indisponível agora</span>}
+              : <span className="set-state">Use o menu</span>}
           </Row>
           {pwa.updateAvailable && (
             <Row title="Nova versão disponível" desc="Seus dados salvos são mantidos.">

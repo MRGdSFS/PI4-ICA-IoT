@@ -51,6 +51,7 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
 
   // largura real em pixels: o texto tem o mesmo tamanho em qualquer tela
   const svgRef = useRef<SVGSVGElement>(null);
+  const chartRef = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(600);
   useEffect(() => {
     const el = svgRef.current?.parentElement;
@@ -70,12 +71,28 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
   const todayKey = dayKey(now);
   const ticks = [0, 1, 2, 3, 4].map((i) => (max * i) / 4);
 
-  function onMove(e: React.PointerEvent<SVGSVGElement>) {
+  function indexAt(e: React.PointerEvent<SVGSVGElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
     const i = Math.floor((px - m.l) / bw);
-    setHover(i >= 0 && i < buckets.length ? i : null);
+    return i >= 0 && i < buckets.length ? i : null;
   }
+  // Mouse: acompanha o ponteiro. Toque: um toque fixa o dia e outro toque no mesmo dia (ou fora) fecha.
+  function onMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (e.pointerType === "mouse") setHover(indexAt(e));
+  }
+  function onDown(e: React.PointerEvent<SVGSVGElement>) {
+    const i = indexAt(e);
+    setHover(e.pointerType === "mouse" ? i : (prev) => (prev === i ? null : i));
+  }
+  useEffect(() => {
+    if (hover === null) return;
+    const close = (ev: PointerEvent) => {
+      if (!chartRef.current?.contains(ev.target as Node)) setHover(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [hover]);
 
   const hb = hover !== null ? buckets[hover] : null;
   const hx = hover !== null ? m.l + hover * bw + bw / 2 : 0;
@@ -87,15 +104,16 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
         <div role="listitem"><b className="num">{totals.warn}</b><span><i className="sw sw-y" />Conexão e lacunas</span></div>
         <div role="listitem"><b className="num">{totals.other}</b><span><i className="sw sw-g" />Decisões e registros</span></div>
       </div>
-      <div className="daybars-chart">
+      <div className="daybars-chart" ref={chartRef}>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label={`Eventos por dia, de ${dm(buckets[0].t)} a ${dm(buckets[buckets.length - 1].t)}. ${totals.rega} regas, ${totals.warn} de conexão ou lacuna e ${totals.other} decisões e registros.`}
           onPointerMove={onMove}
-          onPointerDown={onMove}
-          onPointerLeave={() => setHover(null)}
+          onPointerDown={onDown}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)}
+          onContextMenu={(e) => e.preventDefault()}
         >
           {ticks.map((v) => (
             <g key={v}>

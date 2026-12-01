@@ -126,6 +126,16 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
   const tickTimes = Array.from({ length: 5 }, (_, i) => from + (span * i) / 4);
   const fmtTick = (t: number) => (span <= 36 * 3600e3 ? timeOnly(t) : dayOnly(t));
 
+  // No toque, o ponto fica marcado ao soltar o dedo; um toque fora do gráfico fecha.
+  useEffect(() => {
+    if (hover === null) return;
+    const close = (ev: PointerEvent) => {
+      if (!ref.current?.parentElement?.contains(ev.target as Node)) setHover(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [hover]);
+
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     const rect = ref.current!.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
@@ -159,7 +169,7 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
         {metric.zone && <span><i style={{ borderColor: "var(--tomato)" }} />limiar (u = 0)</span>}
         <span><i className="dot-y" />rega automática</span>
       </div>
-      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)} onContextMenu={(e) => e.preventDefault()}>
         <defs>
           <linearGradient id={`a${uid}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="var(--c-u)" stopOpacity=".22" />

@@ -381,3 +381,15 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
   .settings > .set-sec:nth-child(3) { grid-column: 2; grid-row: 1 / span 3; }
   .settings > .set-sec:nth-child(n + 4) { grid-column: 1 / -1; }
 }
+
+/* Toque nas abas: sem o retângulo de realce do navegador; o feedback acompanha o formato redondo */
+button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-color: transparent; }
+.nav button.item { outline: none; user-select: none; -webkit-touch-callout: none; transition: background-color .18s, color .18s, transform .12s; }
+.nav button.item:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.nav button.item:active:not([aria-current="page"]) { background: var(--surface-2); transform: scale(.96); }
+/* hover só em aparelhos com mouse: no toque ele "gruda" e pinta a aba antes de selecionar */
+@media (hover: none) { .nav button.item:hover:not([aria-current="page"]) { background: none; color: var(--muted); } }
+
+/* Gráficos: segurar o dedo não seleciona o texto dos eixos nem abre o menu do navegador */
+.daybars-chart svg, .chart-wrap svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.daybars-chart svg text, .chart-wrap svg text { pointer-events: none; }
