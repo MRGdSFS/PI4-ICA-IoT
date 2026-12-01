@@ -51,16 +51,23 @@ function ReadNow({ canUse }: { canUse: boolean }) {
   const { store } = useStatus();
   const [state, setState] = useState<ReadState>("idle");
   const [lastAt, setLastAt] = useState(0);
-  const [, force] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | undefined>(undefined);
-  const wait = Math.max(0, READ_NOW_MIN_INTERVAL_MS - (Date.now() - lastAt));
+  const wait = Math.max(0, READ_NOW_MIN_INTERVAL_MS - (now - lastAt));
 
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Contagem regressiva real: atualiza a cada segundo enquanto houver espera.
   useEffect(() => {
-    if (wait <= 0) return;
-    const id = setTimeout(() => force((n) => n + 1), wait);
+    if (!lastAt || state === "pending" || wait <= 0) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lastAt, state, wait <= 0]);
+  // O resultado (recebida / sem resposta) some sozinho e a dica volta ao normal.
+  useEffect(() => {
+    if (state !== "ok" && state !== "timeout") return;
+    const id = setTimeout(() => setState("idle"), 5000);
     return () => clearTimeout(id);
-  }, [wait]);
+  }, [state]);
 
   async function go() {
     const req = newReadNowRequest();
@@ -69,22 +76,25 @@ function ReadNow({ canUse }: { canUse: boolean }) {
     const timeout = new Promise<"timeout">((r) => (timer.current = window.setTimeout(() => r("timeout"), READ_NOW_TIMEOUT_MS)));
     const res = await Promise.race([store.readNow(req).then(() => "ok" as const, () => "timeout" as const), timeout]);
     clearTimeout(timer.current);
+    // A espera entre pedidos conta a partir da resposta, não do clique.
+    setLastAt(Date.now());
+    setNow(Date.now());
     setState(res);
   }
 
-  const disabled = !canUse || state === "pending" || wait > 0;
+  const cooling = canUse && state !== "pending" && wait > 0;
+  const disabled = !canUse || state === "pending" || cooling;
   let msg = "Pede uma medição nova à estação. Não liga a bomba.";
   if (!canUse) msg = "Disponível quando a estação estiver conectada ao vivo.";
-  else if (state === "pending") msg = "Aguardando resposta da estação (até 15 s)…";
+  else if (state === "pending") msg = "Aguardando a estação responder…";
   else if (state === "ok") msg = store.isDemo ? "Leitura recebida (simulada em demonstração)." : "Leitura recebida da estação.";
-  else if (state === "timeout") msg = "Não chegou resposta. Tente novamente.";
-  if (canUse && wait > 0 && state !== "pending") msg += ` Próximo pedido em ${Math.ceil(wait / 1000)} s.`;
+  else if (state === "timeout") msg = "A estação não respondeu. Tente de novo em instantes.";
 
   return (
     <div className="cta">
       <button className="btn" onClick={go} disabled={disabled} aria-describedby="rn-help">
         {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.eye />}
-        {state === "pending" ? "Solicitando leitura…" : "Ler agora"}
+        {state === "pending" ? "Solicitando leitura…" : cooling ? `Ler agora · ${Math.ceil(wait / 1000)} s` : "Ler agora"}
       </button>
       <span id="rn-help" className="status-line" role="status">{msg}</span>
     </div>
