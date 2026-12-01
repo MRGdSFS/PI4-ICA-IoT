@@ -100,7 +100,7 @@ function Kpi({ ext, title, value, unit, detail, series, alert, icon, tone }: {
   alert?: boolean;
   icon: () => JSX.Element;
   tone: "g" | "t" | "s" | "y";
-  ext?: { label?: string; value: string; status?: Weather["status"] };
+  ext?: { label?: string; sub?: string; value: string; status?: Weather["status"] };
 }) {
   const Ico = icon;
   return (
@@ -113,7 +113,7 @@ function Kpi({ ext, title, value, unit, detail, series, alert, icon, tone }: {
       <p className="detail">{detail}</p>
       {ext && (
         <div className="ext">
-          <span>{ext.label ?? "Open-Meteo"}</span>
+          <span>{ext.label ?? "Open-Meteo"}{ext.sub && <small className="ext-sub">{ext.sub}</small>}</span>
           <b className="num">{ext.status === "loading" ? "…" : ext.value}</b>
         </div>
       )}
@@ -240,9 +240,9 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
       </section>
 
       <div className="grid kpis">
-        <Kpi icon={Icons.leaf} tone="g" title="Umidade do solo" value={num(last.soilPercent, 1)} unit="%" detail="Escala relativa do sensor" ext={{ label: raw ? `ADC bruto · ${ago(raw.t, store.now)}` : "ADC bruto", value: raw ? num(raw.v, 0) : "—" }} series={last24(store.readings, to, (r) => r.soilPercent)} />
-        <Kpi icon={Icons.thermo} tone="t" title="Temperatura do ar" value={num(last.airTemperatureC, 1)} unit="°C" detail="Estação (DHT22)" series={last24(store.readings, to, (r) => r.airTemperatureC)} ext={{ value: num(weather.tempC, 1, "°C"), status: weather.status }} />
-        <Kpi icon={Icons.drop} tone="s" title="Umidade do ar" value={num(last.airHumidityPercent, 0)} unit="%" detail="Estação (DHT22)" series={last24(store.readings, to, (r) => r.airHumidityPercent)} ext={{ value: num(weather.humidityPercent, 0, "%"), status: weather.status }} />
+        <Kpi icon={Icons.leaf} tone="g" title="Umidade do solo" value={num(last.soilPercent, 1)} unit="%" detail="Estação · Capacitivo" ext={{ label: "ADC bruto", sub: raw ? ago(raw.t, store.now) : undefined, value: raw ? num(raw.v, 0) : "—" }} series={last24(store.readings, to, (r) => r.soilPercent)} />
+        <Kpi icon={Icons.thermo} tone="t" title="Temperatura do ar" value={num(last.airTemperatureC, 1)} unit="°C" detail="Estação · DHT22" series={last24(store.readings, to, (r) => r.airTemperatureC)} ext={{ value: num(weather.tempC, 1, "°C"), status: weather.status }} />
+        <Kpi icon={Icons.drop} tone="s" title="Umidade do ar" value={num(last.airHumidityPercent, 0)} unit="%" detail="Estação · DHT22" series={last24(store.readings, to, (r) => r.airHumidityPercent)} ext={{ value: num(weather.humidityPercent, 0, "%"), status: weather.status }} />
         <Kpi icon={Icons.wind} tone="y" title="DPV" value={num(last.vpdKpa, 2)} unit="kPa" detail="Estação · DHT22" series={last24(store.readings, to, (r) => r.vpdKpa)} alert={(last.vpdKpa ?? 0) > 1.8} ext={{ value: num(weather.dpvKpa, 2, "kPa"), status: weather.status }} />
       </div>
 

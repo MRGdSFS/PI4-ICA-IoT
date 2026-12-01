@@ -399,17 +399,20 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 @media (hover: none) { .pg-btn:hover:not(:disabled):not([aria-current="page"]) { background: none; border-color: transparent; } }
 .pg-btn { -webkit-tap-highlight-color: transparent; }
 
-/* Tabela de leituras no celular: cada leitura vira um bloco de duas linhas, sem rolagem lateral */
-@media (max-width: 700px) {
-  .table-wrap { overflow-x: visible; margin: 0; padding: 0; }
-  table.data, table.data tbody { display: block; width: 100%; }
-  table.data thead { display: none; }
-  table.data tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 6px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
-  table.data td, table.data td.r { display: block; padding: 0; border: 0; text-align: left; white-space: normal; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-  table.data td::before { content: attr(data-l); display: block; font-size: .68rem; font-weight: 500; color: var(--muted); margin-bottom: 1px; }
-  table.data td.hide-sm, table.data th.hide-sm { display: none; }
-  table.data td.when { grid-column: 1 / -1; font-size: .86rem; font-weight: 700; color: var(--text); margin-bottom: 4px; }
-  table.data td.when::before { content: none; }
-  table.data tr.rega { background: var(--sky-soft); border-radius: 12px; box-shadow: inset 3px 0 0 var(--sky); padding-left: 12px; }
-  table.data tr.rega td, table.data tr.rega td:first-child { background: none; box-shadow: none; padding-left: 0; }
-}
+/* Cartão "Instalar o SIT": sobe acima da barra de abas no celular; no computador fica no canto inferior direito */
+.install { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; padding: 14px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 40px rgba(10, 40, 28, .28); animation: install-in .35s cubic-bezier(.2, .8, .2, 1); }
+.install img { border-radius: 12px; }
+.install-text strong { display: block; font-size: 1rem; }
+.install-text p, .install-text ol { margin: 2px 0 0; font-size: .88rem; color: var(--muted); line-height: 1.4; }
+.install-text ol { padding-left: 18px; }
+.install-text b { color: var(--text); font-weight: 650; }
+.install-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.install-actions .btn { flex: 1; }
+.install-later { background: none; border: 0; padding: 10px 14px; border-radius: 14px; color: var(--muted); font-weight: 600; -webkit-tap-highlight-color: transparent; }
+@keyframes install-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@media (min-width: 861px) { .install { left: auto; right: 24px; bottom: 24px; width: 380px; } }
+@media (prefers-reduced-motion: reduce) { .install { animation: none; } }
+
+/* Comparativo dentro do cartão: a idade da leitura vai numa segunda linha, sem encostar na borda */
+.kpi .ext .ext-sub { display: block; margin-top: 1px; font-size: .74rem; color: var(--muted); opacity: .85; }
+.kpi .ext { padding-right: 16px; }

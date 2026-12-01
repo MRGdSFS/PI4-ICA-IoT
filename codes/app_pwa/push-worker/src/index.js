@@ -69,6 +69,20 @@ function edge(st, name, active, fire) {
   st.flags[name] = active;
 }
 
+// Textos dos resumos, a partir dos dados reais do ThingSpeak.
+async function dailyBody(env, key) {
+  const today = (await feeds(env, "days=2&results=800")).filter((f) => dayKey(new Date(f.created_at)) === key);
+  const regas = today.filter((f) => (f.status ?? "").toLowerCase().startsWith("rega")).length;
+  const t = today.map((f) => n(f.field4)).filter((x) => x !== null);
+  const range = t.length ? ` Ar de ${pt(Math.min(...t), 0)} a ${pt(Math.max(...t), 0)} °C.` : "";
+  return `${plural(regas, "rega", "regas")} hoje.${range}`;
+}
+async function weeklyBody(env) {
+  const week = await feeds(env, "days=7&results=8000");
+  const regas = week.filter((f) => (f.status ?? "").toLowerCase().startsWith("rega")).length;
+  return `${plural(regas, "rega", "regas")} nos últimos 7 dias.`;
+}
+
 async function run(env) {
   const subs = await allSubs(env);
   const st = (await env.SIT_KV.get("state", "json")) ?? { last: null, flags: {}, daily: "", weekly: "" };
@@ -114,17 +128,11 @@ async function run(env) {
   const [h, m] = hm(d).split(":").map(Number);
   if (h === 20 && m < 10 && st.daily !== key) {
     st.daily = key;
-    const today = (await feeds(env, "days=2&results=800")).filter((f) => dayKey(new Date(f.created_at)) === key);
-    const regas = today.filter((f) => (f.status ?? "").toLowerCase().startsWith("rega")).length;
-    const t = today.map((f) => n(f.field4)).filter((x) => x !== null);
-    const range = t.length ? ` Ar de ${pt(Math.min(...t), 0)} a ${pt(Math.max(...t), 0)} °C.` : "";
-    fire("daily", "Resumo do dia", `${plural(regas, "rega", "regas")} hoje.${range}`);
+    fire("daily", "Resumo do dia", await dailyBody(env, key));
   }
   if (new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(d) === "Mon" && h === 8 && m < 10 && st.weekly !== key) {
     st.weekly = key;
-    const week = await feeds(env, "days=7&results=8000");
-    const regas = week.filter((f) => (f.status ?? "").toLowerCase().startsWith("rega")).length;
-    fire("weekly", "Resumo da semana", `${plural(regas, "rega", "regas")} nos últimos 7 dias.`);
+    fire("weekly", "Resumo da semana", await weeklyBody(env));
   }
 
   await Promise.all(jobs);
@@ -166,6 +174,33 @@ async function handle(req, env) {
       if (!s) return json({ error: "inscrição não encontrada" }, 404, h);
       await sendTo(env, { key, ...s }, { title: "Avisos do SIT ativados", body: "Você vai receber os avisos escolhidos, mesmo com o app fechado.", tag: "teste", url: "./" });
       return json({ ok: true }, 200, h);
+    }
+    // Teste de cada tipo de aviso: exige a senha TEST_TOKEN (secret) e ignora preferências e "não incomodar".
+    if (req.method === "POST" && pathname === "/simulate") {
+      if (!env.TEST_TOKEN || req.headers.get("X-Test-Token") !== env.TEST_TOKEN) return json({ error: "não encontrado" }, 404, h);
+      const tipo = new URL(req.url).searchParams.get("tipo") ?? "all";
+      const key = dayKey(new Date());
+      const samples = {
+        offline: ["Estação sem comunicação", "Sem leituras há mais de 25 min. A estação pode estar offline."],
+        online: ["Estação de volta", "A estação voltou a enviar leituras."],
+        stale: ["Leituras desatualizadas", "Faz mais de 15 min sem leitura nova da estação."],
+        restart: ["Estação reiniciada", "A estação reiniciou e já está enviando dados."],
+        rega: ["Rega registrada", "A estação regou por 1 s."],
+        dry: ["Solo ficando seco", "O modelo prevê u = -0,12 em 1 h."],
+        "long-pump": ["Bomba ligada por muito tempo", "Rega de 42 s, acima do normal."],
+        dpv: ["DPV alto", "1,92 kPa: a planta está perdendo muita água."],
+        heat: ["Temperatura alta", "36,4 °C no ar."],
+        "dry-air": ["Ar muito seco", "Umidade do ar em 34 %."],
+        daily: ["Resumo do dia", await dailyBody(env, key)],
+        weekly: ["Resumo da semana", await weeklyBody(env)],
+      };
+      const tipos = tipo === "all" ? Object.keys(samples) : [tipo];
+      if (tipos.some((t) => !samples[t])) return json({ error: "tipo inválido", validos: Object.keys(samples) }, 400, h);
+      const subs = await allSubs(env);
+      for (const t of tipos) {
+        for (const s of subs) await sendTo(env, s, { title: `Teste · ${samples[t][0]}`, body: samples[t][1], tag: `teste-${t}`, url: "./" });
+      }
+      return json({ ok: true, enviados: tipos.length, inscritos: subs.length }, 200, h);
     }
     return json({ error: "não encontrado" }, 404, h);
   } catch (e) {

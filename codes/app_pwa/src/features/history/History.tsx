@@ -187,14 +187,14 @@ export function History() {
               <tbody>
                 {visibleRows.map((r: Reading) => (
                   <tr key={r.id} className={(r.pumpDurationMs ?? 0) > 0 ? "rega" : undefined}>
-                    <td className="when">{dateTime(r.timestamp)}</td>
-                    <td className="r num" data-l="Solo">{num(r.soilPercent, 1, "%")}</td>
-                    <td className="r num" data-l="u">{num(r.u, 2)}</td>
+                    <td>{dateTime(r.timestamp)}</td>
+                    <td className="r num">{num(r.soilPercent, 1, "%")}</td>
+                    <td className="r num">{num(r.u, 2)}</td>
                     <td className="r num hide-sm">{num(r.predictedU1h, 2)}</td>
-                    <td className="r num" data-l="Temp.">{num(r.airTemperatureC, 1, "°C")}</td>
-                    <td className="r num" data-l="Umid. ar">{num(r.airHumidityPercent, 0, "%")}</td>
+                    <td className="r num">{num(r.airTemperatureC, 1, "°C")}</td>
+                    <td className="r num">{num(r.airHumidityPercent, 0, "%")}</td>
                     <td className="r num hide-sm">{num(r.vpdKpa, 2, "kPa")}</td>
-                    <td className="r num" data-l="Bomba">{(r.pumpDurationMs ?? 0) > 0 ? `${num((r.pumpDurationMs ?? 0) / 1000, 1)} s` : "—"}</td>
+                    <td className="r num">{(r.pumpDurationMs ?? 0) > 0 ? `${num((r.pumpDurationMs ?? 0) / 1000, 1)} s` : "—"}</td>
                   </tr>
                 ))}
               </tbody>

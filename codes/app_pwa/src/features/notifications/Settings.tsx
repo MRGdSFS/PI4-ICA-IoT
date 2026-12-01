@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHeader } from "../../components/common";
-import { usePwa } from "../../pwa/register";
+import { isIos, usePwa } from "../../pwa/register";
 import { disablePush, enablePush, pushState, syncPush, type PushState } from "../../pwa/push";
 import { useTheme, type ThemePref } from "../../pwa/theme";
 import { useStore } from "../../services/readings/context";
@@ -93,8 +93,6 @@ function Row({ title, desc, id, stack, children }: { title: string; desc?: strin
     </div>
   );
 }
-
-const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
 
 export function Settings() {
   const s = useStore();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { STALE_MS } from "../components/common";
 import { Icons } from "../components/icons";
+import { InstallPrompt } from "../components/InstallPrompt";
 import { Dashboard } from "../features/dashboard/Dashboard";
 import { Events } from "../features/events/Events";
 import { History } from "../features/history/History";
@@ -60,11 +61,15 @@ function Shell() {
       </nav>
       <main className="main">
         {s.isDemo && <p className="demo-strip"><span className="dot warn" aria-hidden="true" />Dados de demonstração</p>}
-        {page === "overview" && <Dashboard goTo={go} />}
+        {/* A Visão geral fica montada (só escondida) para a imagem do topo não ser recarregada e decodificada a cada volta. */}
+        <div style={{ display: page === "overview" ? "contents" : "none" }}>
+          <Dashboard goTo={go} />
+        </div>
         {page === "history" && <History />}
         {page === "events" && <Events />}
         {page === "settings" && <Settings />}
       </main>
+      <InstallPrompt />
     </div>
   );
 }
