@@ -1,11 +1,12 @@
 """
-Aplicação da estação SIT: mostra o que a estação mandou para o ThingSpeak.
+Aplicação da estação SIT: mostra o histórico do ThingSpeak e o que a estação publica no MQTT.
 
-A estação guarda as leituras quando está sem rede e manda tudo quando o roteador aparece, então esta
-página mostra o histórico completo, com as regas e o que aconteceu (reinícios, decisões do modelo).
+A estação guarda as leituras quando está sem rede e manda tudo quando o roteador aparece, então o ThingSpeak
+tem o histórico completo, com as regas e o que aconteceu (reinícios, decisões do modelo).
 
-Ela também é um cliente MQTT: assina os tópicos da estação no broker HiveMQ, mostra as mensagens ao vivo e
-tem um botão que publica "regar".
+A aplicação também é um cliente MQTT: assina os tópicos da estação no broker HiveMQ, mostra as mensagens ao
+vivo e tem um botão que publica "regar". As leituras que chegam pelo MQTT também entram nos gráficos, então a
+página continua atualizada mesmo se o ThingSpeak atrasar.
 
 Rodar:  streamlit run codes/app/app.py
 """
@@ -27,20 +28,24 @@ CAMPOS = {
     "field1": "solo_pct", "field2": "u", "field3": "u_1h", "field4": "temp_c",
     "field5": "umid_ar_pct", "field6": "vpd_kpa", "field7": "rega_ms", "field8": "boot",
 }
+# Posição de cada coluna na linha que a estação publica no MQTT (a mesma linha da fila, 14 campos)
+POSICAO = {"boot": 0, "solo_pct": 5, "temp_c": 6, "umid_ar_pct": 7, "vpd_kpa": 8, "u": 10, "u_1h": 11, "rega_ms": 12}
 
 
 @st.cache_data(ttl=60)  # busca de novo no máximo uma vez por minuto
-def carregar(dias):
+def carregar(quantas):
+    """As últimas entradas do ThingSpeak (leituras e eventos). Sem resposta, devolve uma tabela vazia."""
     url = f"https://api.thingspeak.com/channels/{CANAL}/feeds.json"
-    resposta = requests.get(url, params={"days": dias, "results": 8000, "status": "true"}, timeout=15)
-    df = pd.DataFrame(resposta.json()["feeds"])
+    try:
+        resposta = requests.get(url, params={"results": quantas, "status": "true"}, timeout=15)
+        df = pd.DataFrame(resposta.json()["feeds"])
+    except (requests.RequestException, ValueError, KeyError):
+        return pd.DataFrame()
     if df.empty:
         return df
     df = df.rename(columns=CAMPOS)
     # Fortaleza fica sempre em UTC-3 (sem horário de verão)
     df["hora"] = pd.to_datetime(df["created_at"], utc=True).dt.tz_localize(None) - pd.Timedelta(hours=3)
-    for coluna in CAMPOS.values():
-        df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
     df["status"] = df.get("status", pd.Series(dtype=str)).fillna("")
     return df
 
@@ -64,15 +69,39 @@ def conectar_mqtt():
     return cliente, mensagens
 
 
+def leituras_mqtt(mensagens):
+    """As linhas que chegaram pelo MQTT desde que a aplicação abriu, com as mesmas colunas do ThingSpeak."""
+    linhas = []
+    for _, topico, texto in list(mensagens):
+        c = texto.split(",", 13)  # 14 campos; o último é o evento
+        if topico != "leituras" or len(c) < 14 or not c[2].isdigit() or int(c[2]) < 1700000000:
+            continue  # sem a hora da estação não dá para pôr no gráfico
+        linha = {coluna: c[i] for coluna, i in POSICAO.items()}
+        linha["hora"] = pd.to_datetime(int(c[2]), unit="s") - pd.Timedelta(hours=3)  # epoch -> hora de Fortaleza
+        linha["status"] = c[13]
+        linhas.append(linha)
+    return pd.DataFrame(linhas)
+
+
 st.set_page_config(page_title="SIT", page_icon="🍅")
 st.title("🍅 SIT: irrigação do tomateiro")
-dias = st.sidebar.slider("Dias de histórico", 1, 30, 2)
-df = carregar(dias)
-if df.empty:
-    st.warning("Ainda não chegou nenhum dado neste período.")
-    st.stop()
+n = st.sidebar.number_input("Últimas N leituras nos gráficos", min_value=6, max_value=3000, value=60, step=6,
+                            help="Uma leitura a cada 10 min: 6 = 1 h, 60 = 10 h, 144 = 1 dia")
+cliente, mensagens = conectar_mqtt()
 
-leituras = df.dropna(subset=["solo_pct"])
+# Junta o histórico do ThingSpeak com o que chegou pelo MQTT: se o ThingSpeak atrasar, o MQTT cobre
+partes = [d for d in (carregar(min(8000, 2 * n + 50)), leituras_mqtt(mensagens)) if not d.empty]
+if not partes:
+    st.warning("Ainda não chegou nenhum dado (nem do ThingSpeak nem do MQTT).")
+    st.stop()
+df = pd.concat(partes).drop_duplicates(subset="hora").sort_values("hora")  # a mesma linha pode vir pelos dois
+for coluna in CAMPOS.values():
+    df[coluna] = pd.to_numeric(df[coluna], errors="coerce")
+df["status"] = df["status"].fillna("")
+
+leituras = df.dropna(subset=["solo_pct"]).tail(n)  # só as N últimas leituras
+if not leituras.empty:
+    df = df[df["hora"] >= leituras["hora"].iloc[0]]  # regas e eventos do mesmo período
 agora = pd.Timestamp.now("UTC").tz_localize(None) - pd.Timedelta(hours=3)
 minutos = (agora - df["hora"].iloc[-1]).total_seconds() / 60
 
@@ -94,7 +123,6 @@ if not leituras.empty:
 # ---------- Ao vivo pelo MQTT ----------
 st.subheader("Ao vivo (MQTT)")
 st.caption("Mensagens que a estação publica no broker desde que a aplicação abriu (atualize a página para ver as novas).")
-cliente, mensagens = conectar_mqtt()
 if st.button("💧 Regar agora (publica \"regar\" no MQTT)"):
     cliente.publish(TOPICO + "/comando", "regar")
     st.success("Comando enviado: a estação dá uma dose de 1 s e responde com \"rega manual (mqtt)\".")
@@ -104,6 +132,8 @@ st.dataframe(pd.DataFrame(mensagens[::-1], columns=["hora", "tópico", "mensagem
 # ---------- Umidade do vaso e previsão do modelo ----------
 st.subheader("Umidade do vaso")
 st.caption("u = 1: vaso cheio. u = 0 (linha vermelha): hora de regar. A linha tracejada é a previsão para daqui a 1 h.")
+if not leituras.empty:
+    st.caption(f"{len(leituras)} leituras, de {leituras['hora'].iloc[0]:%d/%m %H:%M} a {leituras['hora'].iloc[-1]:%d/%m %H:%M}.")
 base = alt.Chart(leituras).encode(x=alt.X("hora:T", title=None))
 grafico = (
     base.mark_line().encode(y=alt.Y("u:Q", title="índice u"))
