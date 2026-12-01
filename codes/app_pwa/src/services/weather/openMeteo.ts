@@ -22,8 +22,22 @@ export function dpvFrom(tempC: number, rhPercent: number): number {
   return Math.max(0, es * (1 - rhPercent / 100));
 }
 
+const CACHE_KEY = "sit.weather.v1";
+const CACHE_MAX_MS = 3 * 3600e3; // valor guardado só vale por 3 h
+const RETRY_MS = [20e3, 60e3, 3 * 60e3, 5 * 60e3]; // quando a API falha, tenta de novo cedo
+
+function readCache(): Weather | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
+    if (c && typeof c.tempC === "number" && typeof c.humidityPercent === "number" && Date.now() - c.time < CACHE_MAX_MS) {
+      return { status: "ok", tempC: c.tempC, humidityPercent: c.humidityPercent, dpvKpa: dpvFrom(c.tempC, c.humidityPercent), time: c.time };
+    }
+  } catch { /* sem cache */ }
+  return null;
+}
+
 export function useWeather(enabled: boolean, refreshKey: number): Weather {
-  const [w, setW] = useState<Weather>(EMPTY);
+  const [w, setW] = useState<Weather>(() => readCache() ?? EMPTY);
 
   useEffect(() => {
     if (!enabled) {
@@ -31,6 +45,8 @@ export function useWeather(enabled: boolean, refreshKey: number): Weather {
       return;
     }
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fails = 0;
     async function load() {
       try {
         const res = await fetch(URL_API);
@@ -39,18 +55,22 @@ export function useWeather(enabled: boolean, refreshKey: number): Weather {
         const t = j.current?.temperature_2m;
         const h = j.current?.relative_humidity_2m;
         if (typeof t !== "number" || typeof h !== "number") throw new Error("resposta sem dados");
-        if (!cancelled) setW({ status: "ok", tempC: t, humidityPercent: h, dpvKpa: dpvFrom(t, h), time: Date.now() });
+        fails = 0;
+        const time = Date.now();
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify({ tempC: t, humidityPercent: h, time })); } catch { /* ok */ }
+        if (!cancelled) setW({ status: "ok", tempC: t, humidityPercent: h, dpvKpa: dpvFrom(t, h), time });
+        if (!cancelled) timer = setTimeout(load, REFRESH_MS);
       } catch {
-        // mantém o último valor bom, se houver, e marca como indisponível
-        if (!cancelled) setW((p) => ({ ...p, status: "error" }));
+        // mantém o último valor bom (se houver) e tenta de novo em breve
+        if (!cancelled) setW((p) => (p.tempC !== null && p.time !== null && Date.now() - p.time < CACHE_MAX_MS ? p : { ...p, status: "error" }));
+        if (!cancelled) timer = setTimeout(load, RETRY_MS[Math.min(fails++, RETRY_MS.length - 1)]);
       }
     }
-    setW((p) => (p.status === "ok" ? p : { ...p, status: "loading" }));
+    setW((p) => (p.status === "ok" ? p : { ...p, status: p.tempC !== null ? p.status : "loading" }));
     load();
-    const id = setInterval(load, REFRESH_MS);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      clearTimeout(timer);
     };
   }, [enabled, refreshKey]);
 
