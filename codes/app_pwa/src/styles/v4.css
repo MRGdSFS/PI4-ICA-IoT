@@ -318,7 +318,7 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
 .status-card .sc-gauge { grid-area: gauge; align-self: center; background: var(--surface-2); border-radius: 20px; padding: 20px 20px 16px; }
 .status-card .cta { grid-area: cta; margin-top: 0; align-self: end; }
 .status-card .gauge .big { margin-bottom: 18px; }
-.status-card .gauge .big span { max-width: 9ch; line-height: 1.2; }
+.status-card .gauge .big span { white-space: nowrap; line-height: 1.2; }
 @media (max-width: 860px) {
   .status-card { grid-template-columns: 1fr; grid-template-areas: "text" "gauge" "cta"; gap: 16px; }
   .status-card .sc-gauge { padding: 16px 16px 12px; align-self: stretch; }
