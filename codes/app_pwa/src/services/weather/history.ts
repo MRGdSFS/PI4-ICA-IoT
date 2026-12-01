@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { dpvFrom } from "./openMeteo";
 
 // Série horária do Open-Meteo para comparar com o sensor da estação (mesmas coordenadas do cartão de clima).
-const LAT = Number(import.meta.env.VITE_LAT ?? -3.73);
-const LON = Number(import.meta.env.VITE_LON ?? -38.52);
+const LAT = Number(import.meta.env.VITE_LAT ?? -3.744691);
+const LON = Number(import.meta.env.VITE_LON ?? -38.578224);
 
 export interface ExtPoint { t: number; v: number }
 export interface ExtSeries {

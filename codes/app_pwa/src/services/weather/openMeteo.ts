@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
-// Clima externo (Open-Meteo): API pública, sem chave. Coordenadas de Fortaleza, as mesmas usadas nos notebooks.
-const LAT = Number(import.meta.env.VITE_LAT ?? -3.73);
-const LON = Number(import.meta.env.VITE_LON ?? -38.52);
+// Clima externo (Open-Meteo): API pública, sem chave. Coordenadas padrão: Bloco 725 (DETI), Campus do Pici, Fortaleza.
+const LAT = Number(import.meta.env.VITE_LAT ?? -3.744691);
+const LON = Number(import.meta.env.VITE_LON ?? -38.578224);
 const URL_API = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m&timezone=America%2FFortaleza`;
 const REFRESH_MS = 15 * 60e3;
 
