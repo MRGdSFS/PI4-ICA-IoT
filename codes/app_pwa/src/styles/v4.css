@@ -423,6 +423,7 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 /* Eventos recentes no computador: o cartão tem a mesma altura do gráfico ao lado e a lista preenche esse espaço (rola se passar) */
 @media (min-width: 1101px) {
   .ev-card { display: flex; flex-direction: column; }
-  .ev-card .tl { flex: 1 1 0; min-height: 0; contain: size; overflow-y: auto; overscroll-behavior: contain; }
+  .ev-card .tl { flex: 1 1 0; min-height: 0; contain: size; overflow: hidden; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; }
+  .ev-card .tl > li { width: 100%; flex: 0 0 auto; }
 }
 @media (max-width: 1100px) { .ev-card .tl li:nth-child(n+6) { display: none; } }
