@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Banners, Empty, Skeleton, useStatus } from "../../components/common";
+import { Empty, Skeleton, useStatus } from "../../components/common";
 import { Icons } from "../../components/icons";
 import { Sparkline } from "../../components/Sparkline";
 import { UChart } from "../../components/UChart";
@@ -241,7 +241,6 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
     return (
       <>
         {header}
-        <Banners />
         <Empty title="Ainda não há leituras" action={<button className="btn" onClick={store.refresh}>Tentar novamente</button>}>
           O canal do ThingSpeak não retornou dados para o período. A estação pode estar sem rede e enviará as leituras guardadas quando ela voltar.
         </Empty>
@@ -257,7 +256,6 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
   return (
     <>
       {header}
-      <Banners />
 
       <section className="card status-card" aria-labelledby="hero-title">
         <div className="sc-text">

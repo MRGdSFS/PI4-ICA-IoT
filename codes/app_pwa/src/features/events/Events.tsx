@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Banners, Empty, PageHeader, Skeleton } from "../../components/common";
+import { Empty, PageHeader, Skeleton } from "../../components/common";
 import { DayBars } from "../../components/DayBars";
 import { Icons } from "../../components/icons";
 import { Pagination } from "../../components/Pagination";
@@ -112,7 +112,6 @@ export function Events() {
     return (
       <>
         {header}
-        <Banners />
         <Empty title="Sem eventos">Nenhum evento foi registrado ainda. Eles aparecem junto com as leituras da estação.</Empty>
       </>
     );
@@ -122,7 +121,6 @@ export function Events() {
   return (
     <>
       {header}
-      <Banners />
 
       <div className="events-top">
         <div className="grid kpis">

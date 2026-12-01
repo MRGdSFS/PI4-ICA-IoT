@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Banners, Empty, PageHeader, Skeleton } from "../../components/common";
+import { Empty, PageHeader, Skeleton } from "../../components/common";
 import { Icons } from "../../components/icons";
 import { Pagination } from "../../components/Pagination";
 import { UChart } from "../../components/UChart";
@@ -114,7 +114,6 @@ export function History() {
     return (
       <>
         {header}
-        <Banners />
         <Empty title="Sem dados neste período" action={<button className="btn" onClick={s.refresh}>Atualizar histórico</button>}>
           O ThingSpeak não retornou leituras. Tente outro período ou atualize em instantes.
         </Empty>
@@ -125,7 +124,6 @@ export function History() {
   return (
     <>
       {header}
-      <Banners />
 
       {period === "custom" && (
         <div className="toolbar" role="group" aria-label="Intervalo personalizado">

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Icons } from "./icons";
 import { useStore } from "../services/readings/context";
-import { ago, dateTime } from "../services/readings/format";
+import { ago } from "../services/readings/format";
 
 export const STALE_MS = 15 * 60e3;
 
@@ -29,39 +29,6 @@ export function StatusBadges() {
       {last && <span>Última leitura {ago(last.timestamp, store.now)}</span>}
       {store.isDemo && <span className="demo-tag">Dados de demonstração</span>}
     </p>
-  );
-}
-
-export function Banners() {
-  const { last, stale, store } = useStatus();
-  return (
-    <>
-      {store.offlineApp && (
-        <div className="banner warn" role="status">
-          <Icons.off />
-          <div>
-            <strong>Você está sem internet.</strong> Mostrando o último dado salvo{store.lastSync ? ` (sincronizado em ${dateTime(store.lastSync)})` : ""}. A estação pode continuar operando normalmente e enviará os dados quando a rede voltar.
-          </div>
-        </div>
-      )}
-      {store.error && (
-        <div className="banner bad" role="alert">
-          <Icons.alert />
-          <div>
-            <strong>Não foi possível atualizar o histórico agora.</strong> Mantendo o último histórico salvo em {store.lastSync ? dateTime(store.lastSync) : "—"}.
-          </div>
-          <button className="btn secondary" onClick={store.refresh}>Tentar novamente</button>
-        </div>
-      )}
-      {!store.offlineApp && stale && last && (
-        <div className="banner warn" role="status">
-          <Icons.alert />
-          <div>
-            <strong>Sem comunicação recente.</strong> A estação pode continuar operando localmente e enviará os dados quando a rede voltar. O atraso no histórico por si só não significa que ela parou.
-          </div>
-        </div>
-      )}
-    </>
   );
 }
 
