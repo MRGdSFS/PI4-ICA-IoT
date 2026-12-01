@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StationEvent } from "../services/readings/types";
 
 const TZ = "America/Fortaleza";
@@ -49,8 +49,19 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
   const peak = Math.max(0, ...buckets.map((b) => b.rega + b.warn + b.other));
   const max = niceMax(Math.max(4, peak));
 
-  const W = 600;
-  const H = 210;
+  // largura real em pixels: o texto tem o mesmo tamanho em qualquer tela
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [W, setW] = useState(600);
+  useEffect(() => {
+    const el = svgRef.current?.parentElement;
+    if (!el) return;
+    const measure = () => setW(Math.max(280, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = Math.min(260, Math.max(200, Math.round(W * 0.38)));
   const m = { l: 34, r: 8, t: 10, b: 36 };
   const bw = (W - m.l - m.r) / buckets.length;
   const barW = Math.min(44, bw * 0.66);
@@ -78,6 +89,7 @@ export function DayBars({ events, days, now }: { events: StationEvent[]; days: n
       </div>
       <div className="daybars-chart">
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label={`Eventos por dia, de ${dm(buckets[0].t)} a ${dm(buckets[buckets.length - 1].t)}. ${totals.rega} regas, ${totals.warn} de conexão ou lacuna e ${totals.other} decisões e registros.`}

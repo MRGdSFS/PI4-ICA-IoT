@@ -11,6 +11,40 @@ import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS } from
 import { PERIOD_MS, type Reading } from "../../services/readings/types";
 import { EventList } from "../events/EventList";
 
+// Atualizar: gira enquanto busca e confirma (ou avisa a falha) por alguns segundos.
+function RefreshButton() {
+  const { store } = useStatus();
+  const clicked = useRef(false);
+  const [result, setResult] = useState<"ok" | "erro" | null>(null);
+
+  useEffect(() => {
+    if (store.refreshing || !clicked.current) return;
+    clicked.current = false;
+    setResult(store.error ? "erro" : "ok");
+    const id = setTimeout(() => setResult(null), 3500);
+    return () => clearTimeout(id);
+  }, [store.refreshing, store.error]);
+
+  const busy = store.refreshing;
+  const label = busy ? "Atualizando…" : result === "ok" ? "Atualizado" : result === "erro" ? "Falhou, tentar de novo" : "Atualizar";
+  return (
+    <button
+      className={`btn refresh-btn${busy ? " busy" : ""}${result ? ` ${result}` : ""}`}
+      disabled={busy}
+      aria-busy={busy}
+      title="Buscar os dados mais recentes"
+      onClick={() => {
+        clicked.current = true;
+        setResult(null);
+        store.refresh();
+      }}
+    >
+      {result === "ok" ? <Icons.check /> : <Icons.refresh />}
+      <span role="status">{label}</span>
+    </button>
+  );
+}
+
 type ReadState = "idle" | "pending" | "ok" | "timeout";
 
 function ReadNow({ canUse }: { canUse: boolean }) {
@@ -149,7 +183,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
             <span className={`live ${tone}`}><span className={`dot ${tone}`} aria-hidden="true" />{liveText}</span>
             <span className="stamp">{detail}{last ? ` · leitura ${ago(last.timestamp, store.now)}` : ""}</span>
           </div>
-          <button className="btn refresh-btn" onClick={store.refresh} title="Buscar os dados mais recentes"><Icons.refresh />Atualizar</button>
+          <RefreshButton />
         </div>
       </div>
     </header>

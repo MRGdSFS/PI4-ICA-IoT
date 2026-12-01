@@ -20,6 +20,8 @@ export interface Store {
   offlineApp: boolean;
   /** falha ao buscar o histórico agora (os dados em cache continuam na tela) */
   error: boolean;
+  /** buscando o histórico agora */
+  refreshing: boolean;
   isDemo: boolean;
   scenario: Scenario;
   setScenario: (s: Scenario) => void;
@@ -185,6 +187,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
       lastSync,
       offlineApp: !online,
       error: failed && online,
+      refreshing: fetching,
       isDemo: false,
       scenario: "normal",
       setScenario: () => undefined,
@@ -236,6 +239,7 @@ function DemoProvider({ children }: { children: ReactNode }) {
       lastSync: phase === "empty" ? null : BASE - (scenario === "erro-api" ? 42 * 60e3 : 0),
       offlineApp,
       error: scenario === "erro-api",
+      refreshing: !loaded,
       isDemo: true,
       scenario,
       setScenario,

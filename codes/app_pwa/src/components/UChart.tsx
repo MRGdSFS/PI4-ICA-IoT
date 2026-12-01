@@ -1,11 +1,9 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateTime, dayOnly, num, timeOnly } from "../services/readings/format";
 import { GAP_MS, metricById, type Metric } from "../services/readings/metrics";
 import type { Reading } from "../services/readings/types";
 import type { ExtPoint } from "../services/weather/history";
 
-const W = 600;
-const H = 300;
 const M = { l: 44, r: 12, t: 14, b: 30 };
 const U_METRIC = metricById("u");
 
@@ -42,6 +40,18 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
   const uid = useId().replace(/:/g, "");
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // O desenho usa a largura real em pixels: o texto tem o mesmo tamanho em qualquer tela.
+  const [W, setW] = useState(600);
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el) return;
+    const measure = () => setW(Math.max(280, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = Math.min(340, Math.max(230, Math.round(W * 0.5)));
 
   const pts = useMemo(() => readings.filter((r) => r.timestamp >= from && r.timestamp <= to && metric.get(r) !== null), [readings, from, to, metric]);
   const extPts = ext?.points;
@@ -164,11 +174,11 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
         {ticks.map((v) => (
           <g key={v}>
             <line x1={M.l} x2={W - M.r} y1={y(v)} y2={y(v)} stroke="var(--c-grid)" />
-            <text x={M.l - 10} y={y(v) + 4} textAnchor="end" fontSize="13" fill="var(--c-axis)">{num(v + 0, digits)}</text>
+            <text x={M.l - 10} y={y(v) + 4} textAnchor="end" fontSize="12" fill="var(--c-axis)">{num(v + 0, digits)}</text>
           </g>
         ))}
         {tickTimes.map((t, i) => (
-          <text key={i} x={x(t)} y={H - 9} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} fontSize="13" fill="var(--c-axis)">{fmtTick(t)}</text>
+          <text key={i} x={x(t)} y={H - 9} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} fontSize="12" fill="var(--c-axis)">{fmtTick(t)}</text>
         ))}
         {gaps.map(([a, b], i) => {
           const w = Math.max(2, x(b) - x(a));
