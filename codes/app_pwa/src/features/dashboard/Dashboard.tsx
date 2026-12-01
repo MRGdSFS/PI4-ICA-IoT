@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Banners, Empty, Skeleton, useStatus } from "../../components/common";
 import { Icons } from "../../components/icons";
 import { Sparkline } from "../../components/Sparkline";
@@ -171,6 +171,26 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
   const { last, stale, store } = useStatus();
   const weather = useWeather(!store.offlineApp, 0);
   const raw = useLastRaw(store.readings);
+  const evRef = useRef<HTMLElement>(null);
+  const nEvents = store.events.length;
+
+  // No computador a lista de eventos mostra só o que cabe; o último item visível não deve ter o traço da linha do tempo seguindo para o vazio.
+  useLayoutEffect(() => {
+    const ul = evRef.current?.querySelector<HTMLElement>(".tl");
+    if (!ul) return;
+    const mark = () => {
+      const items = Array.from(ul.children) as HTMLElement[];
+      items.forEach((li) => li.removeAttribute("data-end"));
+      if (!items.length) return;
+      const col = items[0].offsetLeft;
+      const inCol = items.filter((li) => li.offsetHeight > 0 && li.offsetLeft === col && li.offsetTop + li.offsetHeight <= ul.clientHeight + 1);
+      (inCol[inCol.length - 1] ?? items[0]).setAttribute("data-end", "");
+    };
+    mark();
+    const ro = new ResizeObserver(mark);
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [nEvents]);
 
   const hour = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", hour: "numeric", hour12: false }).format(store.now));
   const period = hour < 5 || hour >= 18 ? "night" : hour < 12 ? "morning" : "afternoon";
@@ -267,7 +287,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
             {last.source === "demo" ? "Dados de demonstração" : last.source === "mqtt" ? "Ao vivo (MQTT)" : "Histórico (ThingSpeak)"} · última leitura {dateTime(last.timestamp)} ({ago(last.timestamp, store.now)}).
           </p>
         </section>
-        <section className="card ev-card" aria-labelledby="h-ev">
+        <section className="card ev-card" aria-labelledby="h-ev" ref={evRef}>
           <div className="card-head">
             <h2 id="h-ev">Eventos recentes</h2>
             <button className="btn secondary small" onClick={() => goTo("events")}>Ver todos</button>

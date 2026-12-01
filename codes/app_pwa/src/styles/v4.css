@@ -427,3 +427,4 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
   .ev-card .tl > li { width: 100%; flex: 0 0 auto; }
 }
 @media (max-width: 1100px) { .ev-card .tl li:nth-child(n+6) { display: none; } }
+.ev-card .tl > li[data-end]::before { display: none; }
