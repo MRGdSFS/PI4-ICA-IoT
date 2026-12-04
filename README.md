@@ -16,7 +16,7 @@ pelo MQTT. Uma aplicação simples mostra o histórico e o ao vivo. Como a esta�
 |---|---|---|
 | v1 (14/10) | estação, coleta, MQTT, dashboard, peças impressas | entregue (branch `entrega-v1`) |
 | v2 (09/11) | análise de dados, IA, tomada de decisão e documentação cumulativa | notebooks de EDA e modelo prontos; falta a documentação |
-| v3 | atuação automática (limiar, dose, intervalo mínimo entre regas) | firmware com o modelo, fila offline, ThingSpeak e MQTT; testado no tomateiro em 30/11 (regou sozinho a terra seca e parou); aplicação com histórico e MQTT ao vivo; falta calibrar o ponto "cheio" e acompanhar o vaso por semanas |
+| v3 | atuação automática (limiar, dose, intervalo mínimo entre regas) | firmware com o modelo, fila offline, ThingSpeak e MQTT; testado no tomateiro em 30/11 (regou sozinho a terra seca e parou); aplicação com histórico e MQTT ao vivo; em 04/12, L = P + 70 (um dia de secagem do vaso, para o modelo regar ~1 vez por dia), leitura nova do AM2302 e `read_now` do aplicativo; falta acompanhar o vaso por semanas |
 
 Marcos da disciplina: **M1** problema e dataset; **M2** exploração dos dados, baseline e primeiro modelo;
 **M3** validação (avaliação experimental, análise de erros e escolha do modelo).
@@ -71,13 +71,14 @@ outputs/        resultados: coleta, eda01, eda02, modelo3d (STL e G-code) e rend
 
 **Estação:** copiar `codes/firmware/sit_estacao/secrets.example.h` para `secrets.h`, preencher as duas redes
 Wi-Fi (2,4 GHz; a estação troca para a outra depois de 1 min sem rede), o broker MQTT e o canal do ThingSpeak,
-e gravar `sit_estacao.ino` pela Arduino IDE (bibliotecas: DHT sensor library, Adafruit Unified Sensor e
-PubSubClient). Depois calibrar no vaso pelo Serial Monitor (`seco` e `cheio`). Os comandos e o passo a passo
+e gravar `sit_estacao.ino` pela Arduino IDE (biblioteca: PubSubClient; o AM2302 é lido direto pelo firmware).
+Depois calibrar no vaso pelo Serial Monitor (`cheio`, com o vaso bem regado). Os comandos e o passo a passo
 estão em [`docs/v3/estacao.md`](docs/v3/estacao.md).
 
 **MQTT (v3):** broker `broker.hivemq.com`, porta 8883 (TLS). A estação publica em `sit/ufc-pi4/estacao01/leituras`
 (cada linha da fila, na hora) e `.../status` ("online"/"offline", com testamento), e assina `.../comando`
-(a mensagem `regar` dá uma dose de 1 s).
+(a mensagem `regar` dá uma dose de 1 s; `{"action":"read_now","request_id":"..."}` pede uma leitura na hora, sem
+ligar a bomba, respondida em `.../leitura/resposta`).
 
 **Aplicação:** `streamlit run codes/app/app.py` (precisa de `streamlit`, `pandas`, `requests`, `altair` e
 `paho-mqtt`). Mostra o histórico do ThingSpeak e, na seção "Ao vivo (MQTT)", as mensagens da estação e um
