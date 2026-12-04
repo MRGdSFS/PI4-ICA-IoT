@@ -13,7 +13,9 @@
 // MQTT (broker público HiveMQ): com rede, cada linha também é publicada na hora em
 //   sit/ufc-pi4/estacao01/leituras   (a mesma linha que vai para a fila)
 //   sit/ufc-pi4/estacao01/status     ("online", ou "offline" quando a placa some)
-// e a estação escuta sit/ufc-pi4/estacao01/comando: a mensagem "regar" dá uma dose.
+// e a estação escuta sit/ufc-pi4/estacao01/comando: a mensagem "regar" dá uma dose, e o JSON
+//   {"action":"read_now","request_id":"<id>"} pede uma leitura na hora (sem ligar a bomba). A resposta sai em
+//   sit/ufc-pi4/estacao01/leitura/resposta
 //
 // Ligações:
 //   Sensor de solo  VCC -> 3V3 | GND -> GND | AOUT -> GPIO4
@@ -24,7 +26,7 @@
 //   Capacitor cerâmico 10 nF (103) em paralelo com a bomba: filtra o ruído do motor
 //   Capacitor eletrolítico 470 µF entre 5Vin (+) e GND (−): segura o pico de corrente da partida
 //
-// Bibliotecas: "DHT sensor library" + "Adafruit Unified Sensor" (Adafruit). As demais vêm com o ESP32.
+// Bibliotecas: "PubSubClient". As demais vêm com o ESP32 (o AM2302 é lido direto, sem biblioteca: ver lerDht).
 // Credenciais (Wi-Fi e ThingSpeak) no secrets.h: copie o secrets.example.h.
 //
 // Comandos pelo Serial (USB, 115200):
@@ -33,10 +35,9 @@
 //   N       liga a bomba por N segundos (teste; aceita 0.5; teto BOMBA_MAX_MS)
 //   f       situação: fila, rede, relógio e calibração
 //   e       tenta enviar a fila agora
-//   cheio   calibração: guarda a leitura de agora como vaso cheio (regue bem e espere a água assentar antes)
-//   seco    calibração: guarda a leitura de agora como terra seca
-//           ("cheio 1490" ou "seco 2645" guardam o número digitado em vez da leitura)
-//   padrao  calibração: volta aos valores de partida (VASO_SECO_BRUTO e VASO_CHEIO_BRUTO)
+//   cheio   calibração: guarda a leitura de agora como vaso cheio (regue bem e espere a água assentar antes);
+//           "cheio 1490" guarda o número digitado em vez da leitura. O L acompanha (L = P + SECAGEM_DIA)
+//   padrao  calibração: volta ao valor de partida (VASO_CHEIO_BRUTO)
 //   rapido  modo de teste/demonstração: decide a cada 1 min e espera 3 min depois de regar (até reiniciar)
 //   normal  volta ao passo de 10 min e à espera de 30 min
 //   apagar  apaga a fila (cuidado: o que não foi enviado se perde)
@@ -45,7 +46,6 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <PubSubClient.h>
-#include <DHT.h>
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <time.h>
@@ -64,22 +64,22 @@
 #define PINO_DHT   5
 #define PINO_BOMBA 6  // base do transistor
 #define PINO_BOTAO 0  // botão BOOT da placa
-#define TIPO_DHT   DHT22
 
 // ---------- Sensor de solo: valor bruto do ADC nos dois extremos (medido em 27/11/2026) ----------
 #define SOLO_AR   3630  // sensor no ar
 #define SOLO_AGUA 1420  // sensor num copo d'água até a linha
 
 // ---------- Vaso: valor bruto do sensor na terra do vaso (quanto mais água, menor o valor) ----------
-// Valores de partida (coleta da v1). A calibração de verdade é feita no vaso, pelos comandos "seco" e
-// "cheio" do Serial, e fica guardada na memória da placa.
-#define VASO_SECO_BRUTO  2645  // terra seca, antes de regar
-#define VASO_CHEIO_BRUTO 1490  // depois de uma rega bem dada, quando a água assenta (~2 h)
-// Índice u (notebooks/analise.ipynb, seção 9): u = (umidade - L) / (P - L), aqui com o valor bruto.
-// P é o vaso cheio (u = 1). L é a hora de regar (u = 0) e segue a FAO-56: o tomate gasta até 40% da
-// água disponível (p = 0,40) sem estresse. O valor bruto não é cortado em 0-100%: em terra com adubo o
-// sensor passa do valor da água, e o u continua enxergando a diferença.
-float vasoSeco = VASO_SECO_BRUTO;
+// Índice u (notebooks/analise.ipynb, seção 9): u = (bruto - L) / (P - L). P é o vaso cheio (u = 1) e L é a hora
+// de regar (u = 0). No dataset, P é a umidade 2 h depois da rega e L é a umidade em que a válvula abriu: o u vai
+// de 1 a 0 em um ciclo de rega (a fazenda regava ~1,6 vez por dia), e o modelo aprendeu esse ritmo.
+// No vaso, P vem da calibração "cheio" e L fica um dia de secagem acima dele: em 01/12, sem rega, o valor bruto
+// subiu 68 (1524 às 6 h, 1592 às 19 h). Assim o u do vaso cai ~1 por dia, como o modelo espera.
+// (Antes o L ficava a 40% do caminho até a terra seca, pela FAO-56: neste vaso isso dava uns 5 dias sem regar.)
+// O valor bruto não é cortado em 0-100%: em terra com adubo o sensor passa do valor da água, e o u continua
+// enxergando a diferença.
+#define VASO_CHEIO_BRUTO 1490  // partida: depois de uma rega bem dada, quando a água assenta (~2 h)
+const float SECAGEM_DIA = 70;  // quanto o valor bruto sobe em um dia sem água neste vaso (medido em 01/12)
 float P = VASO_CHEIO_BRUTO;
 float L = 0;  // calculado em calcularLimiar()
 
@@ -111,7 +111,8 @@ const uint32_t HORA_MINIMA = 1700000000;  // relógio abaixo disso = hora descon
 #define TOPICO "sit/ufc-pi4/estacao01"
 const char* TOPICO_LEITURAS = TOPICO "/leituras";  // a estação publica cada linha aqui
 const char* TOPICO_STATUS   = TOPICO "/status";    // "online" / "offline"
-const char* TOPICO_COMANDO  = TOPICO "/comando";   // a estação escuta aqui ("regar")
+const char* TOPICO_COMANDO  = TOPICO "/comando";   // a estação escuta aqui ("regar" e read_now)
+const char* TOPICO_RESPOSTA = TOPICO "/leitura/resposta";  // resposta do read_now
 
 // ---------- Proteções ----------
 const uint32_t WATCHDOG_MS = 1000;           // se o sistema travar, a placa reinicia em poucos segundos
@@ -119,7 +120,6 @@ const unsigned long LOOP_TRAVADO_MS = 60000; // o loop parado por mais que isso 
 
 // ================= Estado =================
 
-DHT dht(PINO_DHT, TIPO_DHT);
 Preferences prefs;  // memória que sobrevive a reinícios: número do boot, hora, posição da fila
 
 struct Leitura {
@@ -216,9 +216,9 @@ int lerSolo() {
   return v[2];
 }
 
-// L (hora de regar) fica a 40% do caminho entre o vaso cheio e a terra seca (FAO-56, p = 0,40)
+// L (hora de regar) fica um dia de secagem acima do vaso cheio
 void calcularLimiar() {
-  L = P + 0.40 * (vasoSeco - P);
+  L = P + SECAGEM_DIA;
 }
 
 // VPD (kPa): o quanto o ar "puxa" água da planta. FAO-56: es = 0,6108·exp(17,27·T/(T+237,3)), VPD = es·(1 − UR/100)
@@ -227,12 +227,51 @@ float calcularVpd(float t, float ur) {
   return es * (1 - ur / 100);
 }
 
+// ---------- AM2302 (DHT22) lido direto ----------
+// A biblioteca da Adafruit desliga as interrupções durante a leitura e, se o sinal falha no meio,
+// fica esperando muito tempo em cada pulso. Em 04/12 isso estourou o watchdog duas vezes e reiniciou a placa.
+// Aqui cada pulso tem limite de 200 µs e a leitura desiste no primeiro erro (a leitura toda dura uns 5 ms).
+
+// Espera o pino sair do nível "nivel". Devolve quantos µs ficou nele, ou -1 se passou do limite.
+int esperarSair(int nivel) {
+  uint32_t t0 = micros();
+  while (digitalRead(PINO_DHT) == nivel) {
+    if (micros() - t0 > 200) return -1;
+  }
+  return micros() - t0;
+}
+
+// Protocolo do AM2302: a ESP segura a linha em 0 por 2 ms e solta; o sensor responde 80 µs em 0 e 80 µs em 1;
+// depois vêm 40 bits, cada um com 50 µs em 0 e um pulso em 1 de ~27 µs (bit 0) ou ~70 µs (bit 1).
+bool lerDht(float& temp, float& umid) {
+  uint8_t d[5] = {0, 0, 0, 0, 0};
+  pinMode(PINO_DHT, OUTPUT);
+  digitalWrite(PINO_DHT, LOW);
+  delay(2);
+  noInterrupts();  // só por ~5 ms, para não errar a medida dos pulsos
+  pinMode(PINO_DHT, INPUT_PULLUP);
+  bool ok = esperarSair(HIGH) >= 0 && esperarSair(LOW) >= 0 && esperarSair(HIGH) >= 0;  // resposta do sensor
+  for (int i = 0; ok && i < 40; i++) {
+    int alto = (esperarSair(LOW) < 0) ? -1 : esperarSair(HIGH);
+    if (alto < 0) ok = false;
+    else d[i / 8] = (d[i / 8] << 1) | (alto > 45 ? 1 : 0);  // pulso longo = bit 1
+  }
+  interrupts();
+  if (!ok || ((d[0] + d[1] + d[2] + d[3]) & 0xFF) != d[4]) return false;  // falhou ou soma de verificação errada
+  umid = ((d[0] << 8) | d[1]) * 0.1;
+  temp = (((d[2] & 0x7F) << 8) | d[3]) * 0.1;
+  if (d[2] & 0x80) temp = -temp;  // bit mais alto = temperatura negativa
+  return true;
+}
+
 Leitura medir() {
   Leitura x;
   x.bruto = lerSolo();
   x.pct = constrain(100.0 * (SOLO_AR - x.bruto) / (SOLO_AR - SOLO_AGUA), 0, 100);
-  x.temp = dht.readTemperature();
-  x.umidAr = dht.readHumidity();
+  if (!lerDht(x.temp, x.umidAr)) {
+    delay(2100);  // o sensor pede 2 s entre leituras; tenta mais uma vez
+    if (!lerDht(x.temp, x.umidAr)) x.temp = x.umidAr = NAN;
+  }
   x.vpd = (isnan(x.temp) || isnan(x.umidAr)) ? NAN : calcularVpd(x.temp, x.umidAr);
   x.u = (x.bruto - L) / (P - L);
   return x;
@@ -467,10 +506,91 @@ void cuidarDaRede() {
 
 bool pedidoRega = false;  // chegou "regar" pelo MQTT; a dose sai no loop()
 
+// "Ler agora" do aplicativo: mede e responde, sem decidir nem ligar a bomba.
+// O callback só guarda o pedido; a medição (que demora ~1 s) acontece no loop().
+const unsigned long INTERVALO_LEITURA_MANUAL_MS = 30UL * 1000;  // no máximo um pedido a cada 30 s
+String leituraPendente = "";   // request_id do pedido que espera para ser atendido ("" = nenhum)
+String leituraOcupada = "";    // request_id de um segundo pedido que chegou com o primeiro ainda pendente
+unsigned long ultimaLeituraManual = 0;
+bool jaLeuManual = false;
+
+// Tira o valor de "request_id" de um JSON simples. Só aceita letras, números e "-" (até 40 caracteres).
+String extrairRequestId(const String& msg) {
+  int k = msg.indexOf("\"request_id\"");
+  if (k < 0) return "";
+  int dp = msg.indexOf(':', k);
+  if (dp < 0) return "";
+  int a = msg.indexOf('"', dp + 1);
+  if (a < 0) return "";
+  int b = msg.indexOf('"', a + 1);
+  if (b < 0 || b - a - 1 < 1 || b - a - 1 > 40) return "";
+  String id = msg.substring(a + 1, b);
+  for (unsigned int i = 0; i < id.length(); i++) {
+    char c = id[i];
+    if (!(isalnum((unsigned char)c) || c == '-')) return "";
+  }
+  return id;
+}
+
 // Chamada quando chega uma mensagem num tópico que a estação assina
 void aoReceberMqtt(char* topico, byte* dados, unsigned int tamanho) {
   String msg = String((char*)dados, tamanho);
-  if (msg == "regar") pedidoRega = true;
+  if (msg == "regar") {
+    pedidoRega = true;
+  } else if (msg.length() < 200 && msg.indexOf("\"read_now\"") >= 0) {
+    String id = extrairRequestId(msg);
+    if (id == "") return;                          // pedido inválido: ignora
+    if (leituraPendente == "") leituraPendente = id;
+    else if (id != leituraPendente) leituraOcupada = id;
+  }
+}
+
+void responderLeitura(const String& id, const char* status, const Leitura* x) {
+  if (!mqtt.connected()) return;
+  time_t agora = time(nullptr);
+  char buf[420];
+  int n = snprintf(buf, sizeof(buf), "{\"request_id\":\"%s\",\"status\":\"%s\",\"ts\":%lu,\"hora_confiavel\":%s",
+                   id.c_str(), status, (unsigned long)(agora > HORA_MINIMA ? agora : 0), horaConfiavel ? "true" : "false");
+  if (x) {
+    auto campo = [&](const char* nome, float v, int casas) {
+      if (n >= (int)sizeof(buf) - 40) return;
+      if (isnan(v)) n += snprintf(buf + n, sizeof(buf) - n, ",\"%s\":null", nome);
+      else n += snprintf(buf + n, sizeof(buf) - n, ",\"%s\":%.*f", nome, casas, v);
+    };
+    n += snprintf(buf + n, sizeof(buf) - n, ",\"leitura\":{\"solo_bruto\":%d", x->bruto);
+    campo("solo_pct", x->pct, 1);
+    campo("temp_c", x->temp, 1);
+    campo("umid_ar_pct", x->umidAr, 1);
+    campo("vpd_kpa", x->vpd, 3);
+    campo("vpd_3h", x->vpd3h, 3);
+    campo("u", x->u, 3);
+    campo("u_1h", x->u1h, 3);
+    n += snprintf(buf + n, sizeof(buf) - n, "}");
+  }
+  if (n < (int)sizeof(buf) - 2) snprintf(buf + n, sizeof(buf) - n, "}");
+  mqtt.publish(TOPICO_RESPOSTA, buf);
+}
+
+// Atende o "ler agora". Não chama passo(), não mexe na bomba, nas regas nem no ritmo das decisões, e não
+// entra no histórico de VPD de 3 h (que guarda só as amostras regulares de 10 min).
+void processarLeituraManual() {
+  if (leituraOcupada != "") {
+    responderLeitura(leituraOcupada, "busy", nullptr);
+    leituraOcupada = "";
+  }
+  if (leituraPendente == "" || bombaLigada) return;
+  String id = leituraPendente;
+  leituraPendente = "";
+  if (jaLeuManual && millis() - ultimaLeituraManual < INTERVALO_LEITURA_MANUAL_MS) {
+    responderLeitura(id, "busy", nullptr);
+    return;
+  }
+  jaLeuManual = true;
+  ultimaLeituraManual = millis();
+  Leitura x = medir();
+  prever(x);
+  anotar(&x, 0, "leitura manual pelo app");  // linha da fila (vai ao ThingSpeak) e ao tópico de leituras
+  responderLeitura(id, "ok", &x);
 }
 
 void conectarMqtt() {
@@ -557,8 +677,7 @@ void mostrarSituacao() {
                 numeroBoot, tamanho, prefs.getUInt("enviado", 0), semHora);
   Serial.printf("wifi: %s | hora: %s (%s) | regas nas ultimas 24 h: %d\n",
                 wifiConectado ? "conectado" : "sem rede", hora, horaConfiavel ? "confiavel" : "estimada", regasNaJanela);
-  Serial.printf("calibracao (valor bruto): seco = %.0f | L = %.0f (hora de regar) | P = %.0f (vaso cheio)\n",
-                vasoSeco, L, P);
+  Serial.printf("calibracao (valor bruto): L = %.0f (hora de regar) | P = %.0f (vaso cheio)\n", L, P);
 }
 
 void lerSerial() {
@@ -572,24 +691,17 @@ void lerSerial() {
     ultimoEnvio = millis();
     enviarLote();
   }
-  else if (cmd.startsWith("cheio") || cmd.startsWith("seco")) {
-    bool cheio = cmd.startsWith("cheio");
+  else if (cmd.startsWith("cheio")) {
     int espaco = cmd.indexOf(' ');
     int bruto = (espaco > 0) ? cmd.substring(espaco + 1).toInt() : lerSolo();  // número digitado ou leitura de agora
-    float novoCheio = cheio ? bruto : P;
-    float novoSeco = cheio ? vasoSeco : bruto;
-    if (novoSeco - novoCheio < 200) {  // a terra seca tem que ler bem mais alto que o vaso cheio
-      Serial.printf("calibracao recusada: seco (%.0f) tem que ser pelo menos 200 acima de cheio (%.0f). "
-                    "A terra estava mesmo seca/cheia? Use 'padrao' para recomeçar.\n", novoSeco, novoCheio);
+    if (bruto < 300 || bruto > SOLO_AR) {  // sensor solto ou número errado
+      Serial.printf("calibracao recusada: %d esta fora da faixa do sensor\n", bruto);
       return;
     }
-    P = novoCheio;
-    vasoSeco = novoSeco;
+    P = bruto;
     prefs.putFloat("cheio", P);
-    prefs.putFloat("seco", vasoSeco);
     calcularLimiar();
-    anotarEvento(String("calibracao: ") + (cheio ? "cheio" : "seco") + " = " + String(bruto) +
-                 " | L = " + String(L, 0) + ", P = " + String(P, 0));
+    anotarEvento("calibracao: cheio = " + String(bruto) + " | L = " + String(L, 0) + ", P = " + String(P, 0));
   }
   else if (cmd == "rapido" || cmd == "normal") {
     bool rapido = (cmd == "rapido");
@@ -599,9 +711,7 @@ void lerSerial() {
   }
   else if (cmd == "padrao") {
     prefs.remove("cheio");
-    prefs.remove("seco");
     P = VASO_CHEIO_BRUTO;
-    vasoSeco = VASO_SECO_BRUTO;
     calcularLimiar();
     anotarEvento("calibracao: valores de partida | L = " + String(L, 0) + ", P = " + String(P, 0));
   }
@@ -663,13 +773,12 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // USB nativa: nunca travar o loop esperando o PC ler o Serial
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
-  dht.begin();
+  pinMode(PINO_DHT, INPUT_PULLUP);
 
   prefs.begin("sit", false);
   numeroBoot = prefs.getUInt("boots", 0) + 1;
   prefs.putUInt("boots", numeroBoot);
   P = prefs.getFloat("cheio", VASO_CHEIO_BRUTO);  // calibração do vaso, se já foi feita
-  vasoSeco = prefs.getFloat("seco", VASO_SECO_BRUTO);
   calcularLimiar();
   LittleFS.begin(true);  // formata na primeira vez
 
@@ -716,6 +825,7 @@ void loop() {
 
   cuidarDaRede();
   mqtt.loop();  // recebe as mensagens e mantém a conexão com o broker
+  processarLeituraManual();
   if (pedidoRega && !bombaLigada) {
     pedidoRega = false;
     if (regasNaJanela < MAX_REGAS_DIA) darDose(DOSE_MS, "rega manual (mqtt)");
