@@ -26,7 +26,7 @@
 //   Capacitor cerâmico 10 nF (103) em paralelo com a bomba: filtra o ruído do motor
 //   Capacitor eletrolítico 470 µF entre 5Vin (+) e GND (−): segura o pico de corrente da partida
 //
-// Bibliotecas: "DHT sensor library" + "Adafruit Unified Sensor" (Adafruit). As demais vêm com o ESP32.
+// Bibliotecas: "PubSubClient". As demais vêm com o ESP32 (o AM2302 é lido direto, sem biblioteca: ver lerDht).
 // Credenciais (Wi-Fi e ThingSpeak) no secrets.h: copie o secrets.example.h.
 //
 // Comandos pelo Serial (USB, 115200):
@@ -35,10 +35,9 @@
 //   N       liga a bomba por N segundos (teste; aceita 0.5; teto BOMBA_MAX_MS)
 //   f       situação: fila, rede, relógio e calibração
 //   e       tenta enviar a fila agora
-//   cheio   calibração: guarda a leitura de agora como vaso cheio (regue bem e espere a água assentar antes)
-//   seco    calibração: guarda a leitura de agora como terra seca
-//           ("cheio 1490" ou "seco 2645" guardam o número digitado em vez da leitura)
-//   padrao  calibração: volta aos valores de partida (VASO_SECO_BRUTO e VASO_CHEIO_BRUTO)
+//   cheio   calibração: guarda a leitura de agora como vaso cheio (regue bem e espere a água assentar antes);
+//           "cheio 1490" guarda o número digitado em vez da leitura. O L acompanha (L = P + SECAGEM_DIA)
+//   padrao  calibração: volta ao valor de partida (VASO_CHEIO_BRUTO)
 //   rapido  modo de teste/demonstração: decide a cada 1 min e espera 3 min depois de regar (até reiniciar)
 //   normal  volta ao passo de 10 min e à espera de 30 min
 //   apagar  apaga a fila (cuidado: o que não foi enviado se perde)
@@ -47,7 +46,6 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <PubSubClient.h>
-#include <DHT.h>
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <time.h>
@@ -66,22 +64,22 @@
 #define PINO_DHT   5
 #define PINO_BOMBA 6  // base do transistor
 #define PINO_BOTAO 0  // botão BOOT da placa
-#define TIPO_DHT   DHT22
 
 // ---------- Sensor de solo: valor bruto do ADC nos dois extremos (medido em 27/11/2026) ----------
 #define SOLO_AR   3630  // sensor no ar
 #define SOLO_AGUA 1420  // sensor num copo d'água até a linha
 
 // ---------- Vaso: valor bruto do sensor na terra do vaso (quanto mais água, menor o valor) ----------
-// Valores de partida (coleta da v1). A calibração de verdade é feita no vaso, pelos comandos "seco" e
-// "cheio" do Serial, e fica guardada na memória da placa.
-#define VASO_SECO_BRUTO  2645  // terra seca, antes de regar
-#define VASO_CHEIO_BRUTO 1490  // depois de uma rega bem dada, quando a água assenta (~2 h)
-// Índice u (notebooks/analise.ipynb, seção 9): u = (umidade - L) / (P - L), aqui com o valor bruto.
-// P é o vaso cheio (u = 1). L é a hora de regar (u = 0) e segue a FAO-56: o tomate gasta até 40% da
-// água disponível (p = 0,40) sem estresse. O valor bruto não é cortado em 0-100%: em terra com adubo o
-// sensor passa do valor da água, e o u continua enxergando a diferença.
-float vasoSeco = VASO_SECO_BRUTO;
+// Índice u (notebooks/analise.ipynb, seção 9): u = (bruto - L) / (P - L). P é o vaso cheio (u = 1) e L é a hora
+// de regar (u = 0). No dataset, P é a umidade 2 h depois da rega e L é a umidade em que a válvula abriu: o u vai
+// de 1 a 0 em um ciclo de rega (a fazenda regava ~1,6 vez por dia), e o modelo aprendeu esse ritmo.
+// No vaso, P vem da calibração "cheio" e L fica um dia de secagem acima dele: em 01/12, sem rega, o valor bruto
+// subiu 68 (1524 às 6 h, 1592 às 19 h). Assim o u do vaso cai ~1 por dia, como o modelo espera.
+// (Antes o L ficava a 40% do caminho até a terra seca, pela FAO-56: neste vaso isso dava uns 5 dias sem regar.)
+// O valor bruto não é cortado em 0-100%: em terra com adubo o sensor passa do valor da água, e o u continua
+// enxergando a diferença.
+#define VASO_CHEIO_BRUTO 1490  // partida: depois de uma rega bem dada, quando a água assenta (~2 h)
+const float SECAGEM_DIA = 70;  // quanto o valor bruto sobe em um dia sem água neste vaso (medido em 01/12)
 float P = VASO_CHEIO_BRUTO;
 float L = 0;  // calculado em calcularLimiar()
 
@@ -122,7 +120,6 @@ const unsigned long LOOP_TRAVADO_MS = 60000; // o loop parado por mais que isso 
 
 // ================= Estado =================
 
-DHT dht(PINO_DHT, TIPO_DHT);
 Preferences prefs;  // memória que sobrevive a reinícios: número do boot, hora, posição da fila
 
 struct Leitura {
@@ -219,9 +216,9 @@ int lerSolo() {
   return v[2];
 }
 
-// L (hora de regar) fica a 40% do caminho entre o vaso cheio e a terra seca (FAO-56, p = 0,40)
+// L (hora de regar) fica um dia de secagem acima do vaso cheio
 void calcularLimiar() {
-  L = P + 0.40 * (vasoSeco - P);
+  L = P + SECAGEM_DIA;
 }
 
 // VPD (kPa): o quanto o ar "puxa" água da planta. FAO-56: es = 0,6108·exp(17,27·T/(T+237,3)), VPD = es·(1 − UR/100)
@@ -230,12 +227,51 @@ float calcularVpd(float t, float ur) {
   return es * (1 - ur / 100);
 }
 
+// ---------- AM2302 (DHT22) lido direto ----------
+// A biblioteca da Adafruit desliga as interrupções durante a leitura e, se o sinal falha no meio,
+// fica esperando muito tempo em cada pulso. Em 04/12 isso estourou o watchdog duas vezes e reiniciou a placa.
+// Aqui cada pulso tem limite de 200 µs e a leitura desiste no primeiro erro (a leitura toda dura uns 5 ms).
+
+// Espera o pino sair do nível "nivel". Devolve quantos µs ficou nele, ou -1 se passou do limite.
+int esperarSair(int nivel) {
+  uint32_t t0 = micros();
+  while (digitalRead(PINO_DHT) == nivel) {
+    if (micros() - t0 > 200) return -1;
+  }
+  return micros() - t0;
+}
+
+// Protocolo do AM2302: a ESP segura a linha em 0 por 2 ms e solta; o sensor responde 80 µs em 0 e 80 µs em 1;
+// depois vêm 40 bits, cada um com 50 µs em 0 e um pulso em 1 de ~27 µs (bit 0) ou ~70 µs (bit 1).
+bool lerDht(float& temp, float& umid) {
+  uint8_t d[5] = {0, 0, 0, 0, 0};
+  pinMode(PINO_DHT, OUTPUT);
+  digitalWrite(PINO_DHT, LOW);
+  delay(2);
+  noInterrupts();  // só por ~5 ms, para não errar a medida dos pulsos
+  pinMode(PINO_DHT, INPUT_PULLUP);
+  bool ok = esperarSair(HIGH) >= 0 && esperarSair(LOW) >= 0 && esperarSair(HIGH) >= 0;  // resposta do sensor
+  for (int i = 0; ok && i < 40; i++) {
+    int alto = (esperarSair(LOW) < 0) ? -1 : esperarSair(HIGH);
+    if (alto < 0) ok = false;
+    else d[i / 8] = (d[i / 8] << 1) | (alto > 45 ? 1 : 0);  // pulso longo = bit 1
+  }
+  interrupts();
+  if (!ok || ((d[0] + d[1] + d[2] + d[3]) & 0xFF) != d[4]) return false;  // falhou ou soma de verificação errada
+  umid = ((d[0] << 8) | d[1]) * 0.1;
+  temp = (((d[2] & 0x7F) << 8) | d[3]) * 0.1;
+  if (d[2] & 0x80) temp = -temp;  // bit mais alto = temperatura negativa
+  return true;
+}
+
 Leitura medir() {
   Leitura x;
   x.bruto = lerSolo();
   x.pct = constrain(100.0 * (SOLO_AR - x.bruto) / (SOLO_AR - SOLO_AGUA), 0, 100);
-  x.temp = dht.readTemperature();
-  x.umidAr = dht.readHumidity();
+  if (!lerDht(x.temp, x.umidAr)) {
+    delay(2100);  // o sensor pede 2 s entre leituras; tenta mais uma vez
+    if (!lerDht(x.temp, x.umidAr)) x.temp = x.umidAr = NAN;
+  }
   x.vpd = (isnan(x.temp) || isnan(x.umidAr)) ? NAN : calcularVpd(x.temp, x.umidAr);
   x.u = (x.bruto - L) / (P - L);
   return x;
@@ -641,8 +677,7 @@ void mostrarSituacao() {
                 numeroBoot, tamanho, prefs.getUInt("enviado", 0), semHora);
   Serial.printf("wifi: %s | hora: %s (%s) | regas nas ultimas 24 h: %d\n",
                 wifiConectado ? "conectado" : "sem rede", hora, horaConfiavel ? "confiavel" : "estimada", regasNaJanela);
-  Serial.printf("calibracao (valor bruto): seco = %.0f | L = %.0f (hora de regar) | P = %.0f (vaso cheio)\n",
-                vasoSeco, L, P);
+  Serial.printf("calibracao (valor bruto): L = %.0f (hora de regar) | P = %.0f (vaso cheio)\n", L, P);
 }
 
 void lerSerial() {
@@ -656,24 +691,17 @@ void lerSerial() {
     ultimoEnvio = millis();
     enviarLote();
   }
-  else if (cmd.startsWith("cheio") || cmd.startsWith("seco")) {
-    bool cheio = cmd.startsWith("cheio");
+  else if (cmd.startsWith("cheio")) {
     int espaco = cmd.indexOf(' ');
     int bruto = (espaco > 0) ? cmd.substring(espaco + 1).toInt() : lerSolo();  // número digitado ou leitura de agora
-    float novoCheio = cheio ? bruto : P;
-    float novoSeco = cheio ? vasoSeco : bruto;
-    if (novoSeco - novoCheio < 200) {  // a terra seca tem que ler bem mais alto que o vaso cheio
-      Serial.printf("calibracao recusada: seco (%.0f) tem que ser pelo menos 200 acima de cheio (%.0f). "
-                    "A terra estava mesmo seca/cheia? Use 'padrao' para recomeçar.\n", novoSeco, novoCheio);
+    if (bruto < 300 || bruto > SOLO_AR) {  // sensor solto ou número errado
+      Serial.printf("calibracao recusada: %d esta fora da faixa do sensor\n", bruto);
       return;
     }
-    P = novoCheio;
-    vasoSeco = novoSeco;
+    P = bruto;
     prefs.putFloat("cheio", P);
-    prefs.putFloat("seco", vasoSeco);
     calcularLimiar();
-    anotarEvento(String("calibracao: ") + (cheio ? "cheio" : "seco") + " = " + String(bruto) +
-                 " | L = " + String(L, 0) + ", P = " + String(P, 0));
+    anotarEvento("calibracao: cheio = " + String(bruto) + " | L = " + String(L, 0) + ", P = " + String(P, 0));
   }
   else if (cmd == "rapido" || cmd == "normal") {
     bool rapido = (cmd == "rapido");
@@ -683,9 +711,7 @@ void lerSerial() {
   }
   else if (cmd == "padrao") {
     prefs.remove("cheio");
-    prefs.remove("seco");
     P = VASO_CHEIO_BRUTO;
-    vasoSeco = VASO_SECO_BRUTO;
     calcularLimiar();
     anotarEvento("calibracao: valores de partida | L = " + String(L, 0) + ", P = " + String(P, 0));
   }
@@ -747,13 +773,12 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // USB nativa: nunca travar o loop esperando o PC ler o Serial
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
-  dht.begin();
+  pinMode(PINO_DHT, INPUT_PULLUP);
 
   prefs.begin("sit", false);
   numeroBoot = prefs.getUInt("boots", 0) + 1;
   prefs.putUInt("boots", numeroBoot);
   P = prefs.getFloat("cheio", VASO_CHEIO_BRUTO);  // calibração do vaso, se já foi feita
-  vasoSeco = prefs.getFloat("seco", VASO_SECO_BRUTO);
   calcularLimiar();
   LittleFS.begin(true);  // formata na primeira vez
 
