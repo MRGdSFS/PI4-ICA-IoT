@@ -22,6 +22,7 @@ export interface WateringForecast {
 
 const WINDOW_MS = 14 * 24 * 3600e3;
 const MAX_GAP_MS = 40 * 60e3;
+const BLACKOUT_MS = 12 * 3600e3;
 const MIN_GAP_MS = 3 * 60e3;
 const WATERING_RISE_PER_H = 0.3; // subida de u mais rápida que isso = rega
 const SETTLE_MS = 3 * 3600e3; // depois da rega o solo drena rápido; essas horas ficam fora do perfil
@@ -29,7 +30,12 @@ const HORIZON_H = 30 * 24;
 const STEP_H = 0.25;
 
 export function forecastWatering(readings: Reading[], now: number): WateringForecast | null {
-  const rs = readings.filter((r) => r.timestamp >= now - WINDOW_MS && r.timestamp <= now).sort((a, b) => a.timestamp - b.timestamp);
+  const all = readings.filter((r) => r.timestamp >= now - WINDOW_MS && r.timestamp <= now).sort((a, b) => a.timestamp - b.timestamp);
+  // Só vale o histórico depois do último apagão (placa desligada, firmware regravado): o u de antes pode estar
+  // em outra escala (mudou o L, por exemplo) e misturaria ritmos de secagem diferentes.
+  let from = 0;
+  for (let i = 1; i < all.length; i++) if (all[i].timestamp - all[i - 1].timestamp > BLACKOUT_MS) from = i;
+  const rs = all.slice(from);
   const withU = rs.filter((r) => r.u !== null);
   const last = withU[withU.length - 1];
   if (!last || last.u === null) return null;
