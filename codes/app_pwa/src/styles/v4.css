@@ -316,7 +316,9 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
 .status-card { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "text gauge" "cta gauge"; gap: 20px 32px; align-items: start; }
 .status-card .sc-text { grid-area: text; }
 .status-card .sc-gauge { grid-area: gauge; align-self: center; background: var(--surface-2); border-radius: 20px; padding: 20px 20px 16px; }
-.status-card .cta { grid-area: cta; margin-top: 0; align-self: end; }
+.status-card .cta-col { grid-area: cta; align-self: end; display: flex; flex-direction: column; gap: 12px; }
+.status-card .cta-col .cta { grid-area: auto; margin-top: 0; align-self: auto; }
+.cta .confirm-row { display: inline-flex; gap: 8px; }
 .status-card .gauge .big { margin-bottom: 18px; }
 .status-card .gauge .big span { white-space: nowrap; line-height: 1.2; }
 @media (max-width: 860px) {
@@ -324,6 +326,8 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
   .status-card .sc-gauge { padding: 16px 16px 12px; align-self: stretch; }
   .status-card .cta { flex-direction: column; align-items: stretch; gap: 8px; text-align: center; }
   .status-card .cta .btn { width: 100%; justify-content: center; min-height: 48px; }
+  .status-card .cta .confirm-row { display: flex; width: 100%; }
+  .status-card .cta .confirm-row .btn { flex: 1; }
   .status-card .gauge .big { margin-bottom: 14px; }
   .status-card .gauge .big span { max-width: none; }
 }

@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { connect, publishReadNow, type LinkState } from "../mqtt/client";
+import { connect, publishReadNow, publishWater, type LinkState } from "../mqtt/client";
 import { fetchThingSpeak } from "../thingspeak/client";
 import { buildDemo } from "./demo";
 import { inferGaps } from "./events";
-import { sendReadNowDemo, type ReadNowRequest } from "./readNow";
+import { sendReadNowDemo, sendWaterDemo, type ReadNowRequest } from "./readNow";
 import type { Reading, Scenario, StationEvent } from "./types";
 
 export type Phase = "loading" | "ready" | "empty" | "error";
@@ -28,6 +28,8 @@ export interface Store {
   refresh: () => void;
   /** pede uma leitura à estação; resolve quando ela responde */
   readNow: (req: ReadNowRequest) => Promise<void>;
+  /** pede uma dose de 1 s; resolve quando a estação registra a rega */
+  water: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -110,6 +112,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
   const [liveEvents, setLiveEvents] = useState<StationEvent[]>([]);
   const [online, setOnline] = useState(navigator.onLine);
   const waiters = useRef(new Map<string, () => void>());
+  const waterWaiter = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30e3);
@@ -158,6 +161,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
           if (e) setLiveEvents((p) => (p.some((x) => x.id === e.id) ? p : [...p.slice(-200), e]));
         },
         onReply: (id) => waiters.current.get(id)?.(),
+        onWatered: () => waterWaiter.current?.(),
       }),
     [],
   );
@@ -167,6 +171,17 @@ function LiveProvider({ children }: { children: ReactNode }) {
       publishReadNow(req, (id, done) => {
         waiters.current.set(id, done);
         return () => waiters.current.delete(id);
+      }),
+    [],
+  );
+
+  const water = useCallback(
+    () =>
+      publishWater((done) => {
+        waterWaiter.current = done;
+        return () => {
+          if (waterWaiter.current === done) waterWaiter.current = null;
+        };
       }),
     [],
   );
@@ -193,8 +208,9 @@ function LiveProvider({ children }: { children: ReactNode }) {
       setScenario: () => undefined,
       refresh: () => setTick((t) => t + 1),
       readNow,
+      water,
     };
-  }, [history, liveReadings, liveEvents, fetching, failed, link, station, now, lastSync, online, readNow]);
+  }, [history, liveReadings, liveEvents, fetching, failed, link, station, now, lastSync, online, readNow, water]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
@@ -245,6 +261,7 @@ function DemoProvider({ children }: { children: ReactNode }) {
       setScenario,
       refresh: () => setTick((t) => t + 1),
       readNow: (req) => sendReadNowDemo(req),
+      water: () => sendWaterDemo(),
     };
   }, [loaded, scenario, demo, now]);
 

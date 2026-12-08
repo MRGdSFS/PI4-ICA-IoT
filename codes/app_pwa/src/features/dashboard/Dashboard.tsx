@@ -7,7 +7,7 @@ import { UGauge } from "../../components/UGauge";
 import { useWeather, type Weather } from "../../services/weather/openMeteo";
 import { ago, dateTime, num } from "../../services/readings/format";
 import { interpret } from "../../services/readings/insights";
-import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS } from "../../services/readings/readNow";
+import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS, WATER_CONFIRM_MS, WATER_DOSE_ML, WATER_MIN_INTERVAL_MS, WATER_TIMEOUT_MS } from "../../services/readings/readNow";
 import { PERIOD_MS, type Reading } from "../../services/readings/types";
 import { EventList } from "../events/EventList";
 
@@ -42,6 +42,67 @@ function RefreshButton() {
       {result === "ok" ? <Icons.check /> : <Icons.refresh />}
       <span role="status">{label}</span>
     </button>
+  );
+}
+
+type WaterState = "idle" | "confirm" | "pending" | "ok" | "timeout" | "fail";
+
+// "Regar agora": uma dose de 1 s (~20 mL), com confirmação antes de enviar e uma pausa depois.
+function WaterNow({ canUse }: { canUse: boolean }) {
+  const { store } = useStatus();
+  const [state, setState] = useState<WaterState>("idle");
+  const [lastAt, setLastAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const wait = Math.max(0, WATER_MIN_INTERVAL_MS - (now - lastAt));
+
+  useEffect(() => {
+    if (!lastAt || state === "pending" || wait <= 0) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lastAt, state, wait <= 0]);
+  // A confirmação some se não for usada; o resultado também.
+  useEffect(() => {
+    if (state !== "confirm" && state !== "ok" && state !== "timeout" && state !== "fail") return;
+    const id = setTimeout(() => setState("idle"), state === "confirm" ? WATER_CONFIRM_MS : 8000);
+    return () => clearTimeout(id);
+  }, [state]);
+
+  async function go() {
+    setState("pending");
+    const timeout = new Promise<"timeout">((r) => setTimeout(() => r("timeout"), WATER_TIMEOUT_MS));
+    const res = await Promise.race([store.water().then(() => "ok" as const, () => "fail" as const), timeout]);
+    setLastAt(Date.now());
+    setNow(Date.now());
+    setState(res);
+  }
+
+  const cooling = canUse && state !== "pending" && wait > 0;
+  let msg = `Uma dose de 1 s (~${WATER_DOSE_ML} mL), pela estação.`;
+  if (!canUse) msg = "Disponível quando a estação estiver conectada ao vivo.";
+  else if (state === "confirm") msg = `Dar uma dose de ~${WATER_DOSE_ML} mL agora?`;
+  else if (state === "pending") msg = "Aguardando a estação confirmar a rega…";
+  else if (state === "ok") msg = store.isDemo ? "Rega registrada (simulada em demonstração)." : "Rega registrada pela estação.";
+  else if (state === "timeout") msg = "A estação não confirmou. Ela ignora o pedido depois de 10 regas no dia. Confira nos eventos.";
+  else if (state === "fail") msg = "Não consegui enviar o pedido. Tente de novo.";
+
+  return (
+    <div className="cta">
+      {state === "confirm" ? (
+        <span className="confirm-row">
+          <button className="btn" onClick={go} aria-describedby="wn-help">
+            <Icons.drop />
+            Confirmar
+          </button>
+          <button className="btn secondary" onClick={() => setState("idle")}>Cancelar</button>
+        </span>
+      ) : (
+        <button className="btn secondary" onClick={() => setState("confirm")} disabled={!canUse || state === "pending" || cooling} aria-describedby="wn-help">
+          {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.drop />}
+          {state === "pending" ? "Regando…" : cooling ? `Regar agora · ${Math.ceil(wait / 1000)} s` : "Regar agora"}
+        </button>
+      )}
+      <span id="wn-help" className="status-line" role="status">{msg}</span>
+    </div>
   );
 }
 
@@ -264,7 +325,10 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
           <p className="lead">{insight.lead}</p>
         </div>
         <div className="sc-gauge"><UGauge u={last.u} predicted={last.predictedU1h} /></div>
-        <ReadNow canUse={live} />
+        <div className="cta-col">
+          <ReadNow canUse={live} />
+          <WaterNow canUse={live} />
+        </div>
       </section>
 
       <div className="grid kpis">

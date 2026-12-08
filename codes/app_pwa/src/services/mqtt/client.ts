@@ -1,6 +1,6 @@
 import mqtt, { type MqttClient } from "mqtt";
 import { eventFrom } from "../readings/events";
-import type { ReadNowRequest } from "../readings/readNow";
+import { WATER_COMMAND, type ReadNowRequest } from "../readings/readNow";
 import type { Reading, StationEvent } from "../readings/types";
 
 // MQTT por WebSocket seguro. O firmware usa TLS na 8883; o navegador precisa de WSS (8884 no HiveMQ público).
@@ -18,6 +18,8 @@ export interface LiveHandlers {
   onStation: (online: boolean) => void;
   onReading: (r: Reading | null, e: StationEvent | null) => void;
   onReply: (requestId: string) => void;
+  /** chegou o evento de rega manual pelo MQTT (confirma o "Regar agora") */
+  onWatered: () => void;
 }
 
 const num = (v: string | undefined) => {
@@ -72,6 +74,7 @@ export function connect(handlers: LiveHandlers): () => void {
     onStation: (v) => active && handlers.onStation(v),
     onReading: (r, e) => active && handlers.onReading(r, e),
     onReply: (id) => active && handlers.onReply(id),
+    onWatered: () => active && handlers.onWatered(),
   };
   h.onLink("conectando");
   const c = mqtt.connect(URL, { clientId: `sit-app-${Math.random().toString(16).slice(2, 10)}`, reconnectPeriod: 5000, connectTimeout: 10_000, clean: true });
@@ -90,6 +93,7 @@ export function connect(handlers: LiveHandlers): () => void {
     else if (topic === TOPIC_READINGS) {
       const p = parseLine(text, Date.now());
       if (p) h.onReading(p.reading, p.event);
+      if (p?.event?.kind === "rega" && /MQTT/.test(p.event.text)) h.onWatered();
     } else if (topic === TOPIC_REPLY) {
       try {
         const j = JSON.parse(text) as { request_id?: string; status?: string };
@@ -106,7 +110,7 @@ export function connect(handlers: LiveHandlers): () => void {
   };
 }
 
-// Único comando que o app publica: read_now. Resolve quando a estação responde com o mesmo request_id.
+// Comando read_now. Resolve quando a estação responde com o mesmo request_id.
 export function publishReadNow(req: ReadNowRequest, waitReply: (id: string, done: () => void) => () => void): Promise<void> {
   return new Promise((resolve, reject) => {
     if (!client || !client.connected) return reject(new Error("MQTT desconectado"));
@@ -115,6 +119,23 @@ export function publishReadNow(req: ReadNowRequest, waitReply: (id: string, done
       resolve();
     });
     client.publish(TOPIC_COMMAND, JSON.stringify(req), { qos: 0, retain: false }, (err) => {
+      if (err) {
+        off();
+        reject(err);
+      }
+    });
+  });
+}
+
+// Comando "regar": uma dose de 1 s. Resolve quando a estação registra a rega manual pelo MQTT.
+export function publishWater(waitWatered: (done: () => void) => () => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!client || !client.connected) return reject(new Error("MQTT desconectado"));
+    const off = waitWatered(() => {
+      off();
+      resolve();
+    });
+    client.publish(TOPIC_COMMAND, WATER_COMMAND, { qos: 0, retain: false }, (err) => {
       if (err) {
         off();
         reject(err);

@@ -225,7 +225,6 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
 
         {waterings.map((p) => (
           <g key={p.id}>
-            <line x1={x(p.timestamp)} x2={x(p.timestamp)} y1={M.t} y2={base} stroke="var(--rega-mark)" strokeWidth="1.5" opacity=".7" />
             <circle cx={x(p.timestamp)} cy={y(metric.get(p) ?? yMin)} r="5" fill="var(--rega-mark)" stroke="#fff" strokeWidth="2" />
           </g>
         ))}
