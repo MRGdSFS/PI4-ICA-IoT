@@ -89,7 +89,6 @@ input[type="date"], input[type="search"], input[type="text"], select { border-ra
 .status-card .state.bad .dot { background: var(--tomato); }
 .status-card h2.headline { font-size: 1.75rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; color: var(--text); text-wrap: balance; }
 .status-card .lead { color: var(--muted); margin-top: 8px; max-width: 54ch; text-wrap: pretty; }
-.status-card .cta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 20px; }
 
 /* Cartões de medida com ícone redondo */
 .kpi { padding: 20px 22px 18px; }
@@ -294,6 +293,7 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
 /* Marcador de rega no gráfico: azul vivo, bem distinto da linha verde */
 :root { --rega-mark: #1f7fe0; }
 .legend i.dot-y { background: var(--rega-mark); border-color: #fff; box-shadow: 0 0 0 1px var(--rega-mark); }
+.legend i.dot-m { width: 10px; height: 10px; border: 2.5px solid var(--rega-mark); border-radius: 50%; background: var(--surface); }
 
 /* Filtros de eventos: grade alinhada, número em cima e nome embaixo */
 .tabs:not(.metric-tabs) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -316,18 +316,32 @@ table.data tr.rega td:first-child { box-shadow: inset 3px 0 0 var(--sky); }
 .status-card { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "text gauge" "cta gauge"; gap: 20px 32px; align-items: start; }
 .status-card .sc-text { grid-area: text; }
 .status-card .sc-gauge { grid-area: gauge; align-self: center; background: var(--surface-2); border-radius: 20px; padding: 20px 20px 16px; }
-.status-card .cta-col { grid-area: cta; align-self: end; display: flex; flex-direction: column; gap: 12px; }
-.status-card .cta-col .cta { grid-area: auto; margin-top: 0; align-self: auto; }
-.cta .confirm-row { display: inline-flex; gap: 8px; }
+/* Ações: dois blocos lado a lado (empilhados no celular), cada um com título, resumo e botão */
+.status-card .actions { grid-area: cta; align-self: end; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.act { background: var(--surface-2); border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.act-head { display: flex; align-items: center; gap: 10px; }
+.act-head b { display: block; font-size: .96rem; line-height: 1.2; }
+.act-head small { display: block; color: var(--muted); font-size: .8rem; line-height: 1.3; margin-top: 2px; }
+.act-ico { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--forest-soft); color: var(--forest); }
+.act-ico svg { width: 18px; height: 18px; }
+.act .btn { width: 100%; }
+.act .status-line { margin: -2px 0 0; line-height: 1.35; }
+.act .status-line:empty { display: none; }
+.act .confirm-row { display: flex; gap: 8px; }
+.act .confirm-row .btn { flex: 1; padding: 0 12px; }
+.act.water .act-ico { background: color-mix(in srgb, var(--rega-mark) 14%, transparent); color: var(--rega-mark); }
+.btn.water-btn { background: color-mix(in srgb, var(--rega-mark) 12%, var(--surface)); color: var(--rega-mark); border-color: color-mix(in srgb, var(--rega-mark) 38%, transparent); }
+.btn.water-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--rega-mark) 22%, var(--surface)); }
+.btn.water-solid { background: var(--rega-mark); border-color: var(--rega-mark); color: #fff; }
+.btn.water-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--rega-mark) 85%, #000); }
+.btn.water-btn .spinner { border-color: color-mix(in srgb, var(--rega-mark) 30%, transparent); border-top-color: var(--rega-mark); }
 .status-card .gauge .big { margin-bottom: 18px; }
 .status-card .gauge .big span { white-space: nowrap; line-height: 1.2; }
 @media (max-width: 860px) {
   .status-card { grid-template-columns: 1fr; grid-template-areas: "text" "gauge" "cta"; gap: 16px; }
   .status-card .sc-gauge { padding: 16px 16px 12px; align-self: stretch; }
-  .status-card .cta { flex-direction: column; align-items: stretch; gap: 8px; text-align: center; }
-  .status-card .cta .btn { width: 100%; justify-content: center; min-height: 48px; }
-  .status-card .cta .confirm-row { display: flex; width: 100%; }
-  .status-card .cta .confirm-row .btn { flex: 1; }
+  .status-card .actions { grid-template-columns: 1fr; }
+  .act .btn { min-height: 48px; }
   .status-card .gauge .big { margin-bottom: 14px; }
   .status-card .gauge .big span { max-width: none; }
 }

@@ -156,7 +156,7 @@ export function History() {
           </label>
         )}
 
-        {validRange ? <UChart readings={s.readings} from={from} to={to} now={s.now} metric={metric} ext={ext} /> : <p className="note">Escolha um intervalo válido para ver o gráfico.</p>}
+        {validRange ? <UChart readings={s.readings} events={s.events} from={from} to={to} now={s.now} metric={metric} ext={ext} /> : <p className="note">Escolha um intervalo válido para ver o gráfico.</p>}
 
         <div className="minis">
           <Mini label="Mínimo" value={num(st.min?.v ?? null, metric.digits, metric.unit)} sub={st.min ? dateTime(st.min.t) : undefined} />

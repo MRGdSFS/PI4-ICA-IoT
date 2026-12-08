@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateTime, dayOnly, num, timeOnly } from "../services/readings/format";
 import { GAP_MS, metricById, type Metric } from "../services/readings/metrics";
-import type { Reading } from "../services/readings/types";
+import type { Reading, StationEvent } from "../services/readings/types";
 import type { ExtPoint } from "../services/weather/history";
 
 const M = { l: 44, r: 12, t: 14, b: 30 };
@@ -9,6 +9,8 @@ const U_METRIC = metricById("u");
 
 interface Props {
   readings: Reading[];
+  /** eventos da estação: dão as regas manuais, que não trazem leitura junto */
+  events?: StationEvent[];
   from: number;
   to: number;
   now: number;
@@ -36,7 +38,7 @@ function niceTicks(lo: number, hi: number, n = 5) {
   return { ticks, digits };
 }
 
-export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note = true }: Props) {
+export function UChart({ readings, events, from, to, metric = U_METRIC, ext = null, note = true }: Props) {
   const uid = useId().replace(/:/g, "");
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -119,7 +121,26 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
   }
   if (pts.length && to - pts[pts.length - 1].timestamp > GAP_MS) gaps.push([pts[pts.length - 1].timestamp, to]);
 
-  const waterings = pts.filter((p) => (p.pumpDurationMs ?? 0) > 0);
+  // Regas: os eventos (automáticas e manuais) e, para o que veio só como leitura com bomba, a própria leitura.
+  const waterings = useMemo(() => {
+    const marks: { id: string; t: number; manual: boolean }[] = [];
+    for (const e of events ?? []) {
+      if (e.kind === "rega" && e.timestamp >= from && e.timestamp <= to) marks.push({ id: e.id, t: e.timestamp, manual: /manual/i.test(e.text) });
+    }
+    for (const r of readings) {
+      if ((r.pumpDurationMs ?? 0) > 0 && r.timestamp >= from && r.timestamp <= to && !marks.some((m) => Math.abs(m.t - r.timestamp) < 120e3)) {
+        marks.push({ id: r.id, t: r.timestamp, manual: /manual/i.test(r.event ?? "") });
+      }
+    }
+    return marks.sort((a, b) => a.t - b.t);
+  }, [events, readings, from, to]);
+  const nManual = waterings.filter((w) => w.manual).length;
+  // altura do marcador: o valor da leitura mais próxima no tempo
+  const yAtTime = (t: number) => {
+    let best: Reading | null = null;
+    for (const p of pts) if (!best || Math.abs(p.timestamp - t) < Math.abs(best.timestamp - t)) best = p;
+    return best ? y(metric.get(best) ?? yMin) : y(yMin);
+  };
   const lastPt = pts.length ? pts[pts.length - 1] : null;
 
   const span = to - from;
@@ -157,7 +178,7 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
   const unit = metric.unit ? ` ${metric.unit}` : "";
   const extNear = hp && extPts && extPts.length ? extPts.reduce((a, b) => (Math.abs(b.t - hp.timestamp) < Math.abs(a.t - hp.timestamp) ? b : a)) : null;
   const label = pts.length
-    ? `Gráfico de ${metric.label}, de ${dateTime(from)} a ${dateTime(to)}. ${waterings.length} regas automáticas no período.`
+    ? `Gráfico de ${metric.label}, de ${dateTime(from)} a ${dateTime(to)}. ${waterings.length} ${waterings.length === 1 ? "rega" : "regas"} no período (${waterings.length - nManual} automáticas, ${nManual} manuais).`
     : `Gráfico de ${metric.label} sem leituras no período.`;
 
   return (
@@ -168,6 +189,7 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
         {ext && <span><i style={{ borderColor: "var(--c-ext)", borderTopStyle: "dashed" }} />{ext.label}</span>}
         {metric.zone && <span><i style={{ borderColor: "var(--tomato)" }} />limiar (u = 0)</span>}
         <span><i className="dot-y" />rega automática</span>
+        <span><i className="dot-m" />rega manual</span>
       </div>
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)} onContextMenu={(e) => e.preventDefault()}>
         <defs>
@@ -223,11 +245,16 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
           <path key={`u${i}`} d={line(s, metric.get)} fill="none" stroke="var(--c-u)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
         ))}
 
-        {waterings.map((p) => (
-          <g key={p.id}>
-            <circle cx={x(p.timestamp)} cy={y(metric.get(p) ?? yMin)} r="5" fill="var(--rega-mark)" stroke="#fff" strokeWidth="2" />
-          </g>
-        ))}
+        {pts.length > 0 &&
+          waterings.map((w) => (
+            <g key={w.id}>
+              {w.manual ? (
+                <circle cx={x(w.t)} cy={yAtTime(w.t)} r="5" fill="var(--surface)" stroke="var(--rega-mark)" strokeWidth="2.5" />
+              ) : (
+                <circle cx={x(w.t)} cy={yAtTime(w.t)} r="5" fill="var(--rega-mark)" stroke="#fff" strokeWidth="2" />
+              )}
+            </g>
+          ))}
 
         {lastPt && !hp && metric.get(lastPt) !== null && <circle cx={x(lastPt.timestamp)} cy={y(metric.get(lastPt)!)} r="4.5" fill="var(--c-u)" stroke="var(--c-dot)" strokeWidth="2" />}
         {hp && hv !== null && (
@@ -243,7 +270,7 @@ export function UChart({ readings, from, to, metric = U_METRIC, ext = null, note
           {metric.short} {num(hv, metric.digits)}{unit}
           {metric.pred && metric.pred(hp) !== null ? ` · previsto ${num(metric.pred(hp), metric.digits)}` : ""}
           {ext && extNear ? ` · Open-Meteo ${num(extNear.v, metric.digits)}${unit}` : ""}
-          {(hp.pumpDurationMs ?? 0) > 0 ? " · rega" : ""}
+          {(hp.pumpDurationMs ?? 0) > 0 ? (/manual/i.test(hp.event ?? "") ? " · rega manual" : " · rega") : ""}
         </div>
       )}
       {note && <p className="note">Áreas hachuradas indicam intervalos sem leituras{metric.zone ? ". A faixa rosada é a zona de irrigação (u abaixo de 0)" : ""}.</p>}

@@ -77,8 +77,8 @@ function WaterNow({ canUse }: { canUse: boolean }) {
   }
 
   const cooling = canUse && state !== "pending" && wait > 0;
-  let msg = `Uma dose de 1 s (~${WATER_DOSE_ML} mL), pela estação.`;
-  if (!canUse) msg = "Disponível quando a estação estiver conectada ao vivo.";
+  let msg = "";
+  if (!canUse) msg = "Disponível com a estação conectada ao vivo.";
   else if (state === "confirm") msg = `Dar uma dose de ~${WATER_DOSE_ML} mL agora?`;
   else if (state === "pending") msg = "Aguardando a estação confirmar a rega…";
   else if (state === "ok") msg = store.isDemo ? "Rega registrada (simulada em demonstração)." : "Rega registrada pela estação.";
@@ -86,17 +86,21 @@ function WaterNow({ canUse }: { canUse: boolean }) {
   else if (state === "fail") msg = "Não consegui enviar o pedido. Tente de novo.";
 
   return (
-    <div className="cta">
+    <div className="act water">
+      <div className="act-head">
+        <span className="act-ico" aria-hidden="true"><Icons.drop /></span>
+        <span><b>Regar agora</b><small>Uma dose de 1 s, uns {WATER_DOSE_ML} mL.</small></span>
+      </div>
       {state === "confirm" ? (
         <span className="confirm-row">
-          <button className="btn" onClick={go} aria-describedby="wn-help">
+          <button className="btn water-solid" onClick={go} aria-describedby="wn-help">
             <Icons.drop />
             Confirmar
           </button>
           <button className="btn secondary" onClick={() => setState("idle")}>Cancelar</button>
         </span>
       ) : (
-        <button className="btn secondary" onClick={() => setState("confirm")} disabled={!canUse || state === "pending" || cooling} aria-describedby="wn-help">
+        <button className="btn water-btn" onClick={() => setState("confirm")} disabled={!canUse || state === "pending" || cooling} aria-describedby="wn-help">
           {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.drop />}
           {state === "pending" ? "Regando…" : cooling ? `Regar agora · ${Math.ceil(wait / 1000)} s` : "Regar agora"}
         </button>
@@ -145,14 +149,18 @@ function ReadNow({ canUse }: { canUse: boolean }) {
 
   const cooling = canUse && state !== "pending" && wait > 0;
   const disabled = !canUse || state === "pending" || cooling;
-  let msg = "Pede uma medição nova à estação. Não liga a bomba.";
-  if (!canUse) msg = "Disponível quando a estação estiver conectada ao vivo.";
+  let msg = "";
+  if (!canUse) msg = "Disponível com a estação conectada ao vivo.";
   else if (state === "pending") msg = "Aguardando a estação responder…";
   else if (state === "ok") msg = store.isDemo ? "Leitura recebida (simulada em demonstração)." : "Leitura recebida da estação.";
   else if (state === "timeout") msg = "A estação não respondeu. Tente de novo em instantes.";
 
   return (
-    <div className="cta">
+    <div className="act">
+      <div className="act-head">
+        <span className="act-ico" aria-hidden="true"><Icons.eye /></span>
+        <span><b>Ler agora</b><small>Mede na hora, sem ligar a bomba.</small></span>
+      </div>
       <button className="btn" onClick={go} disabled={disabled} aria-describedby="rn-help">
         {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.eye />}
         {state === "pending" ? "Solicitando leitura…" : cooling ? `Ler agora · ${Math.ceil(wait / 1000)} s` : "Ler agora"}
@@ -325,7 +333,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
           <p className="lead">{insight.lead}</p>
         </div>
         <div className="sc-gauge"><UGauge u={last.u} predicted={last.predictedU1h} /></div>
-        <div className="cta-col">
+        <div className="actions">
           <ReadNow canUse={live} />
           <WaterNow canUse={live} />
         </div>
@@ -344,7 +352,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
             <h2 id="h-chart">Índice u · últimas 24 h</h2>
             <button className="btn secondary small" onClick={() => goTo("history")}>Ver histórico</button>
           </div>
-          <UChart readings={store.readings} from={from} to={to} now={store.now} note={false} />
+          <UChart readings={store.readings} events={store.events} from={from} to={to} now={store.now} note={false} />
           <p className="note">
             {last.source === "demo" ? "Dados de demonstração" : last.source === "mqtt" ? "Ao vivo (MQTT)" : "Histórico (ThingSpeak)"} · última leitura {dateTime(last.timestamp)} ({ago(last.timestamp, store.now)}).
           </p>
