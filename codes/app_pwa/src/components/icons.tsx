@@ -5,6 +5,10 @@ const P = ({ children }: { children: ReactNode }) => (
 );
 
 export const Icons = {
+  expand: () => <P><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></P>,
+  plus: () => <P><path d="M12 5v14M5 12h14" /></P>,
+  minus: () => <P><path d="M5 12h14" /></P>,
+  close: () => <P><path d="M6 6l12 12M18 6L6 18" /></P>,
   home: () => <P><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></P>,
   chart: () => <P><path d="M4 20V4" /><path d="M4 20h16" /><path d="M7 15l4-5 3 3 5-7" /></P>,
   bell: () => <P><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z" /><path d="M10 21h4" /></P>,

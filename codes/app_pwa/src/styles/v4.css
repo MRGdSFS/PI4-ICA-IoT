@@ -446,3 +446,55 @@ button, a, [role="button"], [role="switch"], summary { -webkit-tap-highlight-col
 }
 @media (max-width: 1100px) { .ev-card .tl li:nth-child(n+6) { display: none; } }
 .ev-card .tl > li[data-end]::before { display: none; }
+
+/* ---------- Gráfico: ferramentas, zoom e tela cheia ---------- */
+.chart-plot { position: relative; }
+.chart-plot svg { width: 100%; height: auto; display: block; touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.chart-plot svg text { pointer-events: none; }
+.chart-plot svg.panning { cursor: grabbing; }
+.chart-plot .brush { fill: var(--c-u); fill-opacity: .14; stroke: var(--c-u); stroke-opacity: .65; stroke-dasharray: 4 3; pointer-events: none; }
+.chart-plot.full { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.chart-plot.full svg { touch-action: none; }
+@media (hover: none) { .chart-plot svg { cursor: default; } }
+
+.chart-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.chart-top .legend { margin-bottom: 0; flex: 1 1 240px; }
+.ctools { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.ibtn { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s, transform .05s; }
+.ibtn svg { width: 17px; height: 17px; }
+.ibtn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--muted); }
+.ibtn:active:not(:disabled) { transform: translateY(1px); }
+.ibtn:disabled { opacity: .38; cursor: not-allowed; }
+.ibtn.txt { padding: 0 12px; font-size: .82rem; font-weight: 600; color: var(--forest); }
+.zoom-chip { font-size: .78rem; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
+@media (hover: none) { .ibtn:hover:not(:disabled) { background: var(--surface); border-color: var(--line-strong); } }
+
+/* Faixa de navegação (aparece com o gráfico ampliado) */
+.cnav { margin-top: 10px; }
+.cnav svg { display: block; width: 100%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.cnav-bg { fill: var(--surface-2); }
+.cnav-dim { fill: var(--surface); opacity: .62; }
+.cnav-win { fill: var(--c-u); fill-opacity: .1; stroke: var(--c-u); stroke-width: 1.5; }
+.cnav-grip { fill: var(--c-u); }
+
+/* Tela cheia */
+.cfs { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; gap: 10px; background: var(--bg); color: var(--text); outline: none;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); animation: cfs-in .18s ease-out; }
+@keyframes cfs-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cfs { animation: none; } }
+.cfs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; }
+.cfs-title h2 { margin: 0; font-size: 1.15rem; line-height: 1.2; }
+.cfs-title p { margin: 2px 0 0; color: var(--muted); font-size: .85rem; }
+.cfs-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.cfs-tools .ctools { margin-left: 0; }
+.cfs .legend { margin: 0; }
+.cfs-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 8px 6px; }
+.cfs .cnav { margin-top: 0; }
+.cfs-hint { margin: 0; font-size: .78rem; color: var(--muted); text-align: center; }
+.hint-touch { display: none; }
+@media (hover: none) { .hint-mouse { display: none; } .hint-touch { display: inline; } }
+@media (max-width: 560px) {
+  .cfs { gap: 8px; }
+  .cfs-title p { display: none; }
+  .cfs-body { padding: 10px 4px 4px; border-radius: 14px; }
+}
