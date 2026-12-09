@@ -21,3 +21,6 @@ codes/firmware/**/build/
 
 # Jupyter
 .ipynb_checkpoints/
+
+scripts
+docs/v3/Relatorio_SIT_V3_*.docx
