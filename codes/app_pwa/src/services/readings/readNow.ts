@@ -26,6 +26,9 @@ export const WATER_DOSE_ML = 20;
 export const WATER_TIMEOUT_MS = 20_000;
 export const WATER_MIN_INTERVAL_MS = 60_000;
 export const WATER_CONFIRM_MS = 6_000;
+// Trava do app: com o solo acima disso (u > 0,75) o "Regar agora" fica bloqueado. A estação não tem essa trava:
+// o comando "regar" pelo MQTT só respeita o limite de 10 doses por dia.
+export const WATER_MAX_U = 0.75;
 
 export function sendWaterDemo(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 1500));

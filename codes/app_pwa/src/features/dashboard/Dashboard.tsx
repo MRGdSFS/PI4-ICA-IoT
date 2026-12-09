@@ -7,7 +7,7 @@ import { UGauge } from "../../components/UGauge";
 import { useWeather, type Weather } from "../../services/weather/openMeteo";
 import { ago, dateTime, num } from "../../services/readings/format";
 import { interpret } from "../../services/readings/insights";
-import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS, WATER_CONFIRM_MS, WATER_DOSE_ML, WATER_MIN_INTERVAL_MS, WATER_TIMEOUT_MS } from "../../services/readings/readNow";
+import { newReadNowRequest, READ_NOW_MIN_INTERVAL_MS, READ_NOW_TIMEOUT_MS, WATER_CONFIRM_MS, WATER_DOSE_ML, WATER_MAX_U, WATER_MIN_INTERVAL_MS, WATER_TIMEOUT_MS } from "../../services/readings/readNow";
 import { PERIOD_MS, type Reading } from "../../services/readings/types";
 import { EventList } from "../events/EventList";
 
@@ -48,12 +48,14 @@ function RefreshButton() {
 type WaterState = "idle" | "confirm" | "pending" | "ok" | "timeout" | "fail";
 
 // "Regar agora": uma dose de 1 s (~20 mL), com confirmação antes de enviar e uma pausa depois.
-function WaterNow({ canUse }: { canUse: boolean }) {
+function WaterNow({ canUse, u }: { canUse: boolean; u: number | null }) {
   const { store } = useStatus();
   const [state, setState] = useState<WaterState>("idle");
   const [lastAt, setLastAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const wait = Math.max(0, WATER_MIN_INTERVAL_MS - (now - lastAt));
+  // Trava: sem índice u, ou com o solo úmido demais, não rega.
+  const tooWet = u === null || u > WATER_MAX_U;
 
   useEffect(() => {
     if (!lastAt || state === "pending" || wait <= 0) return;
@@ -68,6 +70,10 @@ function WaterNow({ canUse }: { canUse: boolean }) {
   }, [state]);
 
   async function go() {
+    if (tooWet) {
+      setState("idle"); // o u subiu depois do primeiro toque
+      return;
+    }
     setState("pending");
     const timeout = new Promise<"timeout">((r) => setTimeout(() => r("timeout"), WATER_TIMEOUT_MS));
     const res = await Promise.race([store.water().then(() => "ok" as const, () => "fail" as const), timeout]);
@@ -84,6 +90,7 @@ function WaterNow({ canUse }: { canUse: boolean }) {
   else if (state === "ok") msg = store.isDemo ? "Rega registrada (simulada em demonstração)." : "Rega registrada pela estação.";
   else if (state === "timeout") msg = "A estação não confirmou. Ela ignora o pedido depois de 10 regas no dia. Confira nos eventos.";
   else if (state === "fail") msg = "Não consegui enviar o pedido. Tente de novo.";
+  else if (tooWet) msg = u === null ? "Sem o índice u agora, não dá para regar." : `Solo úmido (u ${num(u, 2)}). Libera quando o u chegar a ${num(WATER_MAX_U, 2)} ou menos.`;
 
   return (
     <div className="act water">
@@ -100,7 +107,7 @@ function WaterNow({ canUse }: { canUse: boolean }) {
           <button className="btn secondary" onClick={() => setState("idle")}>Cancelar</button>
         </span>
       ) : (
-        <button className="btn water-btn" onClick={() => setState("confirm")} disabled={!canUse || state === "pending" || cooling} aria-describedby="wn-help">
+        <button className="btn water-btn" onClick={() => setState("confirm")} disabled={!canUse || tooWet || state === "pending" || cooling} aria-describedby="wn-help">
           {state === "pending" ? <span className="spinner" aria-hidden="true" /> : <Icons.drop />}
           {state === "pending" ? "Regando…" : cooling ? `Regar agora · ${Math.ceil(wait / 1000)} s` : "Regar agora"}
         </button>
@@ -335,7 +342,7 @@ export function Dashboard({ goTo }: { goTo: (p: "history" | "events") => void })
         <div className="sc-gauge"><UGauge u={last.u} predicted={last.predictedU1h} /></div>
         <div className="actions">
           <ReadNow canUse={live} />
-          <WaterNow canUse={live} />
+          <WaterNow canUse={live} u={last.u} />
         </div>
       </section>
 
