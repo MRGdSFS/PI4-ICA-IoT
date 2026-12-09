@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dateTime, dayOnly, num, timeOnly } from "../services/readings/format";
 import { GAP_MS, metricById, type Metric } from "../services/readings/metrics";
 import type { Reading, StationEvent } from "../services/readings/types";
@@ -117,6 +117,8 @@ function Plot({ pts, waterings, metric, ext, from, to, view, zoomed, full, onVie
   const [hover, setHover] = useState<number | null>(null);
   const [brush, setBrush] = useState<[number, number] | null>(null);
   const [panning, setPanning] = useState(false);
+  const tipEl = useRef<HTMLDivElement>(null);
+  const [tipDim, setTipDim] = useState({ w: 0, h: 0 });
   // O desenho usa o tamanho real em pixels: o texto tem o mesmo tamanho em qualquer tela.
   const [size, setSize] = useState({ w: 600, h: 300 });
   useEffect(() => {
@@ -132,7 +134,7 @@ function Plot({ pts, waterings, metric, ext, from, to, view, zoomed, full, onVie
     return () => ro.disconnect();
   }, []);
   const W = size.w;
-  const H = full ? Math.max(240, size.h) : Math.min(340, Math.max(230, Math.round(W * 0.5)));
+  const H = full ? Math.max(150, size.h) : Math.min(340, Math.max(230, Math.round(W * 0.5)));
 
   const [va, vb] = view;
   const extPts = ext?.points;
@@ -333,7 +335,7 @@ function Plot({ pts, waterings, metric, ext, from, to, view, zoomed, full, onVie
       const b = tAtPx(Math.max(d.x0, px));
       onView(a, b);
       setHover(null);
-    } else if (!cancel && d.mode === "pan" && !d.moved) hoverAt(px);
+    } else if (!cancel && (d.mode === "pan" || d.mode === "brush") && !d.moved) hoverAt(px);
     setBrush(null);
     setPanning(false);
     drag.current = null;
@@ -369,6 +371,23 @@ function Plot({ pts, waterings, metric, ext, from, to, view, zoomed, full, onVie
     : `Gráfico de ${metric.label} sem leituras no período.`;
   const showLast = lastPt && !hpIn && lastPt.timestamp >= va && lastPt.timestamp <= vb && metric.get(lastPt) !== null;
   const clip = `c${uid}`;
+
+  // A dica mede o próprio tamanho e se encaixa dentro do gráfico: não passa das laterais e, sem espaço em cima, vai para baixo do ponto.
+  useLayoutEffect(() => {
+    const el = tipEl.current;
+    if (el && (el.offsetWidth !== tipDim.w || el.offsetHeight !== tipDim.h)) setTipDim({ w: el.offsetWidth, h: el.offsetHeight });
+  });
+  const tipGap = 12;
+  const tipEdge = 4;
+  let tipLeft = 0;
+  let tipTop = 0;
+  if (hpIn && hv !== null) {
+    const ax = x(hp!.timestamp);
+    const ay = y(hv);
+    tipLeft = Math.min(Math.max(ax, tipDim.w / 2 + tipEdge), Math.max(tipDim.w / 2 + tipEdge, W - tipDim.w / 2 - tipEdge));
+    const above = ay - tipGap - tipDim.h;
+    tipTop = above >= tipEdge ? above : Math.min(ay + tipGap, Math.max(tipEdge, H - tipDim.h - tipEdge));
+  }
 
   return (
     <div className={`chart-plot${full ? " full" : ""}`} ref={box}>
@@ -479,7 +498,7 @@ function Plot({ pts, waterings, metric, ext, from, to, view, zoomed, full, onVie
         )}
       </svg>
       {hpIn && hv !== null && (
-        <div className="tip" style={{ left: `${Math.min(86, Math.max(14, (x(hp!.timestamp) / W) * 100))}%`, top: `${(y(hv) / H) * 100}%` }} role="status">
+        <div className="tip" ref={tipEl} style={{ left: tipLeft, top: tipTop, visibility: tipDim.w ? "visible" : "hidden" }} role="status">
           <b>{dateTime(hp!.timestamp)}</b>
           {metric.short} {num(hv, metric.digits)}{unit}
           {metric.pred && metric.pred(hp!) !== null ? ` · previsto ${num(metric.pred(hp!), metric.digits)}` : ""}
